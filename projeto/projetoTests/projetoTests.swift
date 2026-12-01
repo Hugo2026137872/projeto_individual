@@ -84,37 +84,87 @@ final class projetoTests: XCTestCase {
         XCTAssertTrue(fetched.isEmpty)
     }
 
-    func testGemmaRecommendationJSONParsing() throws {
-        let plainArray = """
-        [
-          {"title": "Dune", "author": "Frank Herbert", "reason": "Clássico de ficção científica."}
-        ]
-        """
-        let parsedPlain = try GemmaRecommendationService.parseRecommendations(from: plainArray)
-        XCTAssertEqual(parsedPlain.count, 1)
-        XCTAssertEqual(parsedPlain.first?.title, "Dune")
+    func testUserTasteProfileLikesAndDislikes() {
+        let likedBook = Book(
+            id: "1",
+            title: "Clean Architecture",
+            authors: ["Robert C. Martin"],
+            isbn: "111",
+            coverURL: nil,
+            status: .read,
+            userRating: 5
+        )
+        let droppedBook = Book(
+            id: "2",
+            title: "Boring Manual",
+            authors: ["Bad Author"],
+            isbn: "222",
+            coverURL: nil,
+            status: .dropped,
+            userRating: 1
+        )
+        let review = Review(
+            bookId: "1",
+            bookTitle: "Clean Architecture",
+            username: "Hugo",
+            content: "Excelente arquitetura de software e design.",
+            rating: 5
+        )
 
-        let fencedArray = """
-        ```json
-        [
-          {"title": "1984", "author": "George Orwell", "reason": "Distopia marcante."}
-        ]
-        ```
-        """
-        let parsedFenced = try GemmaRecommendationService.parseRecommendations(from: fencedArray)
-        XCTAssertEqual(parsedFenced.count, 1)
-        XCTAssertEqual(parsedFenced.first?.author, "George Orwell")
+        let profile = UserTasteProfile.build(from: [likedBook, droppedBook], reviews: [review])
 
-        let wrappedObject = """
-        {
-          "recommendations": [
-            {"title": "Foundation", "author": "Isaac Asimov", "reason": "Ficção épica."}
-          ]
-        }
-        """
-        let parsedWrapped = try GemmaRecommendationService.parseRecommendations(from: wrappedObject)
-        XCTAssertEqual(parsedWrapped.count, 1)
-        XCTAssertEqual(parsedWrapped.first?.title, "Foundation")
+        XCTAssertEqual(profile.likedBooks.map(\.id), ["1"])
+        XCTAssertEqual(profile.dislikedBooks.map(\.id), ["2"])
+        XCTAssertEqual(profile.favoriteAuthors, ["Robert C. Martin"])
+        XCTAssertTrue(profile.dislikedAuthors.contains("bad author"))
+        XCTAssertTrue(profile.ownedBookIDs.contains("1"))
+        XCTAssertTrue(profile.ownedBookIDs.contains("2"))
+    }
+
+    func testOnDeviceRecommendationRanking() {
+        let ownedBook = Book(
+            id: "owned-1",
+            title: "Clean Code",
+            authors: ["Robert C. Martin"],
+            isbn: "9780132350884",
+            coverURL: nil,
+            status: .read,
+            userRating: 5
+        )
+        let profile = UserTasteProfile.build(from: [ownedBook], reviews: [])
+
+        let candidates = [
+            ownedBook,
+            Book(
+                id: "cand-1",
+                title: "Clean Coder",
+                authors: ["Robert C. Martin"],
+                isbn: "9780137081073",
+                coverURL: URL(string: "https://covers.openlibrary.org/b/id/1-M.jpg")
+            ),
+            Book(
+                id: "cand-1-dup",
+                title: "Clean Coder!",
+                authors: ["Robert C. Martin"],
+                isbn: "9780137081073",
+                coverURL: nil
+            ),
+            Book(
+                id: "cand-2",
+                title: "Gardening Basics",
+                authors: ["Jane Doe"],
+                isbn: "9999999999",
+                coverURL: nil
+            )
+        ]
+
+        let ranked = OnDeviceRecommendationService.rankCandidates(candidates, profile: profile, limit: 5)
+
+        XCTAssertEqual(ranked.count, 2)
+        XCTAssertEqual(ranked.first?.book.id, "cand-1")
+        XCTAssertFalse(ranked.contains(where: { $0.book.id == "owned-1" }))
+        XCTAssertFalse(ranked.contains(where: { $0.book.id == "cand-1-dup" }))
+        XCTAssertFalse(ranked.first?.reason.isEmpty ?? true)
     }
 
     func testNormalizeISBN() {

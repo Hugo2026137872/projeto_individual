@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import Security
+import NaturalLanguage
 
 // MARK: - Open Library API Service
 class OpenLibraryService {
@@ -79,169 +80,313 @@ class OpenLibraryService {
     }
 }
 
-// MARK: - AI Configuration (Ollama)
-enum AIConfig {
-    static let defaultBaseURL = "http://192.168.221.1:11434"
-    static let defaultModelName = "gemma4"
-    private static let baseURLKey = "booknest_ollama_base_url"
-    private static let modelNameKey = "booknest_ollama_model_name"
+// MARK: - On-Device AI Configuration
+enum RecommendationConfig {
+    private static let maxResultsKey = "booknest_rec_max_results"
+    private static let prioritizeAuthorsKey = "booknest_rec_prioritize_authors"
 
-    static var baseURL: String {
+    static var maxResults: Int {
         get {
-            let saved = UserDefaults.standard.string(forKey: baseURLKey)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return saved.isEmpty ? defaultBaseURL : saved.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let stored = UserDefaults.standard.integer(forKey: maxResultsKey)
+            guard stored != 0 else { return 5 }
+            return min(10, max(3, stored))
         }
         set {
-            let cleaned = newValue
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            UserDefaults.standard.set(cleaned, forKey: baseURLKey)
+            let clamped = min(10, max(3, newValue))
+            UserDefaults.standard.set(clamped, forKey: maxResultsKey)
         }
     }
 
-    static var modelName: String {
+    static var prioritizeAuthors: Bool {
         get {
-            let saved = UserDefaults.standard.string(forKey: modelNameKey)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return saved.isEmpty ? defaultModelName : saved
+            if UserDefaults.standard.object(forKey: prioritizeAuthorsKey) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: prioritizeAuthorsKey)
         }
         set {
-            let cleaned = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            UserDefaults.standard.set(cleaned.isEmpty ? defaultModelName : cleaned, forKey: modelNameKey)
+            UserDefaults.standard.set(newValue, forKey: prioritizeAuthorsKey)
         }
     }
-
-    static var generateURL: String { "\(baseURL)/api/generate" }
-    static var tagsURL: String { "\(baseURL)/api/tags" }
 }
 
-// MARK: - Gemma 4 AI Service (Ollama)
-class GemmaRecommendationService {
-    private let openLibrary = OpenLibraryService()
+// MARK: - User Taste Profile (Likes & Reviews)
+struct UserTasteProfile {
+    let likedBooks: [Book]
+    let dislikedBooks: [Book]
+    let favoriteAuthors: [String]
+    let dislikedAuthors: Set<String>
+    let keywords: [String]
+    let ownedBookIDs: Set<String>
+    let ownedNormalizedTitles: Set<String>
 
-    static func parseRecommendations(from rawText: String) throws -> [AIRecommendationItem] {
-        let cleanJSON = rawText
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```", with: "")
+    private static let stopWords: Set<String> = [
+        "livro", "livros", "muito", "muitos", "para", "sobre", "como", "mais",
+        "uma", "este", "esta", "with", "from", "that", "this", "book", "books",
+        "very", "good", "autor", "desconhecido"
+    ]
+
+    static func normalizeTitle(_ title: String) -> String {
+        let lowercased = title
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let filteredScalars = lowercased.unicodeScalars.map { scalar -> Character in
+            CharacterSet.alphanumerics.contains(scalar) || CharacterSet.whitespaces.contains(scalar)
+                ? Character(scalar)
+                : " "
+        }
+        return String(filteredScalars)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
 
-        let decoder = JSONDecoder()
+    static func extractKeywords(from texts: [String]) -> [String] {
+        var counts: [String: Int] = [:]
+        let tagger = NLTagger(tagSchemes: [.lexicalClass])
+        let allowedTags: Set<NLTag> = [
+            .noun, .adjective, .personalName, .placeName, .organizationName, .otherWord
+        ]
+        let options: NLTagger.Options = [.omitWhitespace, .omitPunctuation, .omitOther]
 
-        if let data = cleanJSON.data(using: .utf8) {
-            if let direct = try? decoder.decode([AIRecommendationItem].self, from: data) {
-                return direct
-            }
-            if let wrapped = try? decoder.decode([String: [AIRecommendationItem]].self, from: data),
-               let firstArray = wrapped.values.first(where: { !$0.isEmpty }) ?? wrapped.values.first {
-                return firstArray
+        for text in texts where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            tagger.string = text
+            tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass, options: options) { tag, tokenRange in
+                guard let tag, allowedTags.contains(tag) else { return true }
+                let token = String(text[tokenRange])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                guard token.count >= 4, !stopWords.contains(token) else { return true }
+                counts[token, default: 0] += 1
+                return true
             }
         }
 
-        if let startIndex = cleanJSON.firstIndex(of: "["),
-           let endIndex = cleanJSON.lastIndex(of: "]"),
-           startIndex <= endIndex {
-            let slice = String(cleanJSON[startIndex...endIndex])
-            if let sliceData = slice.data(using: .utf8),
-               let extracted = try? decoder.decode([AIRecommendationItem].self, from: sliceData) {
-                return extracted
+        return counts
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                return lhs.key < rhs.key
+            }
+            .prefix(8)
+            .map(\.key)
+    }
+
+    static func build(from books: [Book], reviews: [Review]) -> UserTasteProfile {
+        var effectiveRatings: [String: Int] = [:]
+
+        for book in books {
+            if let rating = book.userRating {
+                effectiveRatings[book.id] = rating
+            }
+            let matchingReviews = reviews.filter { review in
+                if review.bookId == book.id { return true }
+                if let reviewTitle = review.bookTitle {
+                    return normalizeTitle(reviewTitle) == normalizeTitle(book.title)
+                }
+                return false
+            }
+            if let maxReviewRating = matchingReviews.map(\.rating).max() {
+                effectiveRatings[book.id] = max(effectiveRatings[book.id] ?? 0, maxReviewRating)
             }
         }
 
-        throw RepositoryError.serverError(
-            statusCode: 0,
-            message: "Formato de resposta inválido do modelo IA."
+        var liked: [Book] = []
+        var disliked: [Book] = []
+
+        for book in books {
+            let rating = effectiveRatings[book.id]
+            if book.status == .dropped || (rating ?? 99) <= 2 {
+                disliked.append(book)
+            } else if (rating ?? 0) >= 4 || book.status == .read || book.status == .reading {
+                liked.append(book)
+            }
+        }
+
+        if liked.isEmpty {
+            let dislikedIDs = Set(disliked.map(\.id))
+            liked = books.filter { !dislikedIDs.contains($0.id) }
+        }
+
+        var authorScores: [String: Int] = [:]
+        var authorDisplayNames: [String: String] = [:]
+
+        for book in liked {
+            let rating = effectiveRatings[book.id] ?? 0
+            let weight = rating >= 5 ? 3 : (rating == 4 ? 2 : 1)
+            for rawAuthor in book.authors {
+                let author = rawAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
+                let key = author.lowercased()
+                guard !author.isEmpty, key != "autor desconhecido" else { continue }
+                authorDisplayNames[key] = authorDisplayNames[key] ?? author
+                authorScores[key, default: 0] += weight
+            }
+        }
+
+        let favoriteAuthors = authorScores
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                return lhs.key < rhs.key
+            }
+            .compactMap { authorDisplayNames[$0.key] }
+
+        let favoriteAuthorKeys = Set(favoriteAuthors.map { $0.lowercased() })
+        let dislikedAuthors = Set(
+            disliked
+                .flatMap(\.authors)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty && $0 != "autor desconhecido" && !favoriteAuthorKeys.contains($0) }
+        )
+
+        let likedTexts = liked.map(\.title) + reviews.filter { $0.rating >= 4 }.map(\.content)
+        let keywords = extractKeywords(from: likedTexts)
+
+        return UserTasteProfile(
+            likedBooks: liked,
+            dislikedBooks: disliked,
+            favoriteAuthors: favoriteAuthors,
+            dislikedAuthors: dislikedAuthors,
+            keywords: keywords,
+            ownedBookIDs: Set(books.map(\.id)),
+            ownedNormalizedTitles: Set(books.map { normalizeTitle($0.title) })
         )
     }
+}
 
-    func checkHealth() async -> Bool {
-        guard let url = URL(string: AIConfig.tagsURL) else { return false }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 10
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse else { return false }
-            return (200..<300).contains(httpResponse.statusCode)
-        } catch {
-            return false
-        }
-    }
+// MARK: - On-Device AI Recommendation Engine (Apple NaturalLanguage + Open Library)
+class OnDeviceRecommendationService {
+    private let openLibrary = OpenLibraryService()
 
-    func getRecommendations(for userBooks: [Book]) async throws -> [RecommendedBook] {
-        let prompt = buildPrompt(from: userBooks)
-        let rawText = try await callLocalOllama(prompt: prompt)
-        let suggestions = try Self.parseRecommendations(from: rawText)
+    static func semanticSimilarity(between tokenA: String, and tokenB: String) -> Double {
+        let a = tokenA.lowercased()
+        let b = tokenB.lowercased()
+        if a == b { return 1.0 }
 
-        var results: [RecommendedBook] = []
-        for item in suggestions {
-            let query = "\(item.title) \(item.author)"
-            if let foundBook = try? await openLibrary.searchBooks(query: query).first {
-                results.append(RecommendedBook(book: foundBook, reason: item.reason))
-            } else {
-                let fallbackBook = Book(
-                    id: UUID().uuidString,
-                    title: item.title,
-                    authors: [item.author],
-                    isbn: "",
-                    coverURL: nil
-                )
-                results.append(RecommendedBook(book: fallbackBook, reason: item.reason))
+        for language in [NLLanguage.english, NLLanguage.portuguese] {
+            if let embedding = NLEmbedding.wordEmbedding(for: language) {
+                let distance = embedding.distance(between: a, and: b)
+                if distance < 0.85 {
+                    return max(0.0, 1.0 - distance)
+                }
             }
         }
-        return results
+        return 0.0
     }
-    
-    private func buildPrompt(from books: [Book]) -> String {
-        let list = books.map { book in
-            let ratingText = book.userRating != nil ? ", Avaliação: \(book.userRating!)/5" : ""
-            return "- '\(book.title)' de \(book.authors.joined(separator: ", ")) (Estado: \(book.status.rawValue)\(ratingText))"
-        }.joined(separator: "\n")
-        
-        return """
-        Analisa os seguintes livros da biblioteca pessoal do utilizador:
-        \(list.isEmpty ? "O utilizador ainda não adicionou livros." : list)
-        
-        Sugere 3 livros diferentes que correspondam aos seus gostos literários.
-        Responde APENAS com um array JSON válido neste formato exato:
-        [
-          {"title": "Título do Livro", "author": "Autor", "reason": "Explicação curta de 1 frase em português"}
-        ]
-        """
+
+    static func rankCandidates(
+        _ candidates: [Book],
+        profile: UserTasteProfile,
+        prioritizeAuthors: Bool = true,
+        limit: Int = 5
+    ) -> [RecommendedBook] {
+        var seenTitles = profile.ownedNormalizedTitles
+        var scored: [(book: Book, score: Double, reason: String)] = []
+
+        let favoriteAuthorSet = Set(profile.favoriteAuthors.map { $0.lowercased() })
+
+        for candidate in candidates {
+            let normalizedTitle = UserTasteProfile.normalizeTitle(candidate.title)
+            guard !profile.ownedBookIDs.contains(candidate.id),
+                  !normalizedTitle.isEmpty,
+                  !seenTitles.contains(normalizedTitle) else {
+                continue
+            }
+            seenTitles.insert(normalizedTitle)
+
+            var score = 0.0
+            var matchedLikedTitle: String? = nil
+            var matchedKeyword: String? = nil
+
+            let candidateAuthorsLower = candidate.authors.map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }
+
+            if let matchedAuthor = candidateAuthorsLower.first(where: { favoriteAuthorSet.contains($0) }) {
+                score += prioritizeAuthors ? 4.0 : 2.0
+                matchedLikedTitle = profile.likedBooks.first(where: { book in
+                    book.authors.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == matchedAuthor }
+                })?.title
+            }
+
+            if candidateAuthorsLower.contains(where: { profile.dislikedAuthors.contains($0) }) {
+                score -= 3.0
+            }
+
+            let titleTokens = UserTasteProfile.extractKeywords(from: [candidate.title])
+            var bestKeywordScore = 0.0
+            for keyword in profile.keywords {
+                for token in titleTokens {
+                    if token == keyword {
+                        if 1.5 > bestKeywordScore {
+                            bestKeywordScore = 1.5
+                            matchedKeyword = keyword
+                        }
+                    } else {
+                        let sim = semanticSimilarity(between: token, and: keyword)
+                        let weighted = sim * 1.0
+                        if weighted > bestKeywordScore {
+                            bestKeywordScore = weighted
+                            matchedKeyword = keyword
+                        }
+                    }
+                }
+            }
+            score += bestKeywordScore
+
+            if candidate.coverURL != nil {
+                score += 0.5
+            }
+
+            let reason: String
+            if let matchedLikedTitle {
+                reason = "Do mesmo autor de '\(matchedLikedTitle)', que está nos teus gostos."
+            } else if let matchedKeyword {
+                reason = "Relacionado com o teu interesse em '\(matchedKeyword)'."
+            } else if !profile.likedBooks.isEmpty {
+                reason = "Sugestão da IA local com base no teu perfil de leitura."
+            } else {
+                reason = "Sugestão popular para começares a tua biblioteca."
+            }
+
+            scored.append((candidate, score, reason))
+        }
+
+        return scored
+            .sorted { $0.score > $1.score }
+            .prefix(limit)
+            .map { RecommendedBook(book: $0.book, reason: $0.reason) }
     }
-    
-    private func callLocalOllama(prompt: String) async throws -> String {
-        guard let url = URL(string: AIConfig.generateURL) else { throw RepositoryError.invalidURL }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 120
-        
-        let payload: [String: Any] = [
-            "model": AIConfig.modelName,
-            "prompt": prompt,
-            "stream": false,
-            "format": "json"
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
+
+    func getRecommendations(for userBooks: [Book], reviews: [Review]) async throws -> [RecommendedBook] {
+        let profile = UserTasteProfile.build(from: userBooks, reviews: reviews)
+
+        var queries = Array(profile.favoriteAuthors.prefix(3)) + Array(profile.keywords.prefix(2))
+        if queries.isEmpty {
+            queries = ["classic fiction bestseller"]
         }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            throw RepositoryError.serverError(
-                statusCode: httpResponse.statusCode,
-                message: parseServerErrorMessage(from: data) ?? "Erro do servidor Ollama (HTTP \(httpResponse.statusCode))."
-            )
+
+        var allCandidates: [Book] = []
+        var lastError: Error? = nil
+        var anySuccess = false
+
+        for query in queries {
+            do {
+                let results = try await openLibrary.searchBooks(query: query)
+                anySuccess = true
+                allCandidates.append(contentsOf: results)
+            } catch {
+                lastError = error
+            }
         }
-        
-        if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let responseText = json["response"] as? String {
-            return responseText
+
+        if !anySuccess, let lastError {
+            throw lastError
         }
-        return "[]"
+
+        return Self.rankCandidates(
+            allCandidates,
+            profile: profile,
+            prioritizeAuthors: RecommendationConfig.prioritizeAuthors,
+            limit: RecommendationConfig.maxResults
+        )
     }
 }
 
