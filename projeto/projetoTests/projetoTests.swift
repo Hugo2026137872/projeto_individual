@@ -171,4 +171,47 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(OpenLibraryService.normalizeISBN(" 978-0-13-235088-4 "), "9780132350884")
         XCTAssertEqual(OpenLibraryService.normalizeISBN("0-201-61622-X"), "020161622X")
     }
+
+    func testOnDeviceRecommendationAuthorDiversityAndRotation() {
+        let owned = Book(
+            id: "owned-1",
+            title: "Clean Code",
+            authors: ["Robert C. Martin"],
+            isbn: "1",
+            coverURL: nil,
+            status: .read,
+            userRating: 5
+        )
+        let profile = UserTasteProfile.build(from: [owned], reviews: [])
+
+        let candidates = [
+            Book(id: "rm-1", title: "Clean Coder", authors: ["Robert C. Martin"], isbn: "2", coverURL: nil),
+            Book(id: "rm-2", title: "Clean Architecture", authors: ["Robert C. Martin"], isbn: "3", coverURL: nil),
+            Book(id: "rm-3", title: "Agile Principles", authors: ["Robert C. Martin"], isbn: "4", coverURL: nil),
+            Book(id: "rm-4", title: "Clean Agile", authors: ["Robert C. Martin"], isbn: "5", coverURL: nil),
+            Book(id: "mf-1", title: "Refactoring", authors: ["Martin Fowler"], isbn: "6", coverURL: nil),
+            Book(id: "ee-1", title: "Domain-Driven Design", authors: ["Eric Evans"], isbn: "7", coverURL: nil)
+        ]
+
+        let firstBatch = OnDeviceRecommendationService.rankCandidates(
+            candidates,
+            profile: profile,
+            limit: 3,
+            maxPerAuthor: 1
+        )
+        XCTAssertEqual(firstBatch.count, 3)
+        let martinCount = firstBatch.filter { $0.book.authors.contains("Robert C. Martin") }.count
+        XCTAssertEqual(martinCount, 1)
+
+        let excludedIDs = Set(firstBatch.map { $0.book.id })
+        let rotatedBatch = OnDeviceRecommendationService.rankCandidates(
+            candidates,
+            profile: profile,
+            limit: 3,
+            maxPerAuthor: 1,
+            excludingIDs: excludedIDs
+        )
+        XCTAssertEqual(rotatedBatch.count, 3)
+        XCTAssertNotEqual(Set(rotatedBatch.map { $0.book.id }), excludedIDs)
+    }
 }
