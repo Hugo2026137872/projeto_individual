@@ -1298,122 +1298,137 @@ struct AIModelSettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Google Gemini (API Gratuita)")) {
-                SecureField("Chave API do Gemini", text: $apiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Text("Obtém uma chave gratuita em aistudio.google.com. A chave é guardada no Keychain do dispositivo.")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-
-                TextField("Modelo Gemini", text: $modelName)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Button("gemini-3.8-flash (Recomendado)") {
-                    modelName = "gemini-3.8-flash"
-                }
-
-                Button("gemini-3.6-flash (Estável)") {
-                    modelName = "gemini-3.6-flash"
-                }
-
-                Button("gemini-3.5-flash-lite (Mais rápido)") {
-                    modelName = "gemini-3.5-flash-lite"
-                }
-
-                Button {
-                    Task { await loadAvailableModels() }
-                } label: {
-                    HStack {
-                        Text("Carregar modelos disponíveis da API")
-                        Spacer()
-                        if isLoadingModels {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(isLoadingModels || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                if !availableModels.isEmpty {
-                    Picker("Escolher modelo da conta", selection: $modelName) {
-                        ForEach(availableModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                    }
-                }
-
-                Button {
-                    Task { await saveAndTestGemini() }
-                } label: {
-                    HStack {
-                        Text("Guardar e Testar Gemini")
-                        Spacer()
-                        if isTesting {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(isTesting)
-
-                if !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button("Remover chave (usar apenas local)", role: .destructive) {
-                        apiKey = ""
-                        GeminiConfig.apiKey = ""
-                        availableModels = []
-                        statusMessage = "Chave removida. A usar filtragem colaborativa e géneros locais."
-                        isConnected = false
-                    }
-                }
-
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundColor(isConnected ? .green : .red)
-                }
-            }
-
-            Section(header: Text("Preferências")) {
-                Stepper("Número de sugestões: \(maxResults)", value: $maxResults, in: 3...10)
-                    .onChange(of: maxResults) { value in
-                        RecommendationConfig.maxResults = value
-                    }
-
-                Toggle("Priorizar autores favoritos", isOn: $prioritizeAuthors)
-                    .onChange(of: prioritizeAuthors) { value in
-                        RecommendationConfig.prioritizeAuthors = value
-                    }
-            }
-
-            Section(header: Text("Perfil detetado nos teus gostos")) {
-                HStack {
-                    Text("Livros nos gostos")
-                    Spacer()
-                    Text("\(profile.likedBooks.count)")
-                        .foregroundColor(.secondary)
-                }
-
-                HStack {
-                    Text("Sugestões de leitores semelhantes")
-                    Spacer()
-                    Text("\(collaborativeMatchesCount)")
-                        .foregroundColor(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Autores favoritos")
-                        .font(.subheadline)
-                    Text(profile.favoriteAuthors.isEmpty
-                         ? "Ainda sem autores favoritos."
-                         : profile.favoriteAuthors.prefix(5).joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
+            geminiKeySection
+            geminiModelSection
+            preferencesSection
+            tasteProfileSection
         }
         .navigationTitle("IA de Recomendações")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var geminiKeySection: some View {
+        Section(header: Text("Google Gemini (API Gratuita)")) {
+            SecureField("Chave API do Gemini", text: $apiKey)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            Text("Obtém uma chave gratuita em aistudio.google.com. A chave é guardada no Keychain do dispositivo.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            Button {
+                Task { await saveAndTestGemini() }
+            } label: {
+                HStack {
+                    Text("Guardar e Testar Gemini")
+                    Spacer()
+                    if isTesting {
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(isTesting)
+
+            if !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Remover chave (usar apenas local)", role: .destructive) {
+                    apiKey = ""
+                    GeminiConfig.apiKey = ""
+                    availableModels = []
+                    statusMessage = "Chave removida. A usar filtragem colaborativa e géneros locais."
+                    isConnected = false
+                }
+            }
+
+            if let statusMessage {
+                Text(statusMessage)
+                    .font(.footnote)
+                    .foregroundColor(isConnected ? .green : .red)
+            }
+        }
+    }
+
+    private var geminiModelSection: some View {
+        Section(header: Text("Modelo Gemini")) {
+            TextField("Modelo Gemini", text: $modelName)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            Button("gemini-3.8-flash (Recomendado)") {
+                modelName = "gemini-3.8-flash"
+            }
+
+            Button("gemini-3.6-flash (Estável)") {
+                modelName = "gemini-3.6-flash"
+            }
+
+            Button("gemini-3.5-flash-lite (Mais rápido)") {
+                modelName = "gemini-3.5-flash-lite"
+            }
+
+            Button {
+                Task { await loadAvailableModels() }
+            } label: {
+                HStack {
+                    Text("Carregar modelos disponíveis da API")
+                    Spacer()
+                    if isLoadingModels {
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(isLoadingModels || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if !availableModels.isEmpty {
+                Picker("Escolher modelo da conta", selection: $modelName) {
+                    ForEach(availableModels, id: \.self) { model in
+                        Text(model).tag(model)
+                    }
+                }
+            }
+        }
+    }
+
+    private var preferencesSection: some View {
+        Section(header: Text("Preferências")) {
+            Stepper("Número de sugestões: \(maxResults)", value: $maxResults, in: 3...10)
+                .onChange(of: maxResults) { value in
+                    RecommendationConfig.maxResults = value
+                }
+
+            Toggle("Priorizar autores favoritos", isOn: $prioritizeAuthors)
+                .onChange(of: prioritizeAuthors) { value in
+                    RecommendationConfig.prioritizeAuthors = value
+                }
+        }
+    }
+
+    private var tasteProfileSection: some View {
+        Section(header: Text("Perfil detetado nos teus gostos")) {
+            HStack {
+                Text("Livros nos gostos")
+                Spacer()
+                Text("\(profile.likedBooks.count)")
+                    .foregroundColor(.secondary)
+            }
+
+            HStack {
+                Text("Sugestões de leitores semelhantes")
+                Spacer()
+                Text("\(collaborativeMatchesCount)")
+                    .foregroundColor(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Autores favoritos")
+                    .font(.subheadline)
+                Text(profile.favoriteAuthors.isEmpty
+                     ? "Ainda sem autores favoritos."
+                     : profile.favoriteAuthors.prefix(5).joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
     }
 
     @MainActor
