@@ -548,21 +548,37 @@ struct RecomendacoesView: View {
     @State private var recomendacoes: [RecommendedBook] = []
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
+    @State private var fallbackNotice: String? = nil
+    @State private var engineLabel: String = GeminiConfig.hasAPIKey
+        ? "Gemini (\(GeminiConfig.modelName))"
+        : "Filtragem Colaborativa + Géneros"
     @State private var lastLibrarySignature: String = ""
     
     private let recommendationService = OnDeviceRecommendationService()
 
     private var librarySignature: String {
-        libraryManager.books
+        let booksSig = libraryManager.books
             .map { "\($0.id):\($0.status.rawValue):\($0.userRating ?? 0)" }
             .sorted()
             .joined(separator: "|")
+        return "\(booksSig)#reviews:\(libraryManager.reviews.count)#gemini:\(GeminiConfig.hasAPIKey):\(GeminiConfig.modelName)"
     }
     
     var body: some View {
         NavigationStack(path: $libraryManager.recommendationsPath) {
             List {
-                Section(header: Text("Sugestões geradas no dispositivo com base nos teus gostos").textCase(nil)) {
+                if let fallbackNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundColor(.orange)
+                        Text(fallbackNotice)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .listRowSeparator(.hidden)
+                }
+
+                Section(header: Text("Sugestões via \(engineLabel)").textCase(nil)) {
                     if isLoading {
                         HStack {
                             Spacer()
@@ -651,12 +667,19 @@ struct RecomendacoesView: View {
         isLoading = true
         errorMessage = nil
         let excluding = rotateCurrent ? Set(recomendacoes.map { $0.book.id }) : Set<String>()
+        let excludingTitles = rotateCurrent ? recomendacoes.map { $0.book.title } : []
         do {
-            recomendacoes = try await recommendationService.getRecommendations(
+            let result = try await recommendationService.getRecommendations(
                 for: libraryManager.books,
-                reviews: libraryManager.userReviews,
-                excludingIDs: excluding
+                userReviews: libraryManager.userReviews,
+                allReviews: libraryManager.reviews,
+                currentUsername: libraryManager.currentUser?.name,
+                excludingIDs: excluding,
+                excludingTitles: excludingTitles
             )
+            recomendacoes = result.books
+            engineLabel = result.engineLabel
+            fallbackNotice = result.fallbackNotice
             lastLibrarySignature = librarySignature
         } catch {
             errorMessage = error.localizedDescription
@@ -1014,7 +1037,7 @@ struct PerfilView: View {
 
                     Section(header: Text("Modelo de IA")) {
                         NavigationLink(value: ProfileDestination.aiModel) {
-                            Label("IA Local (No Dispositivo)", systemImage: "cpu")
+                            Label("IA de Recomendações (Gemini)", systemImage: "cpu")
                         }
                     }
 
@@ -1251,6 +1274,11 @@ struct MyLikesView: View {
 
 struct AIModelSettingsView: View {
     @EnvironmentObject var libraryManager: LibraryManager
+    @State private var apiKey: String = GeminiConfig.apiKey
+    @State private var modelName: String = GeminiConfig.modelName
+    @State private var statusMessage: String? = nil
+    @State private var isConnected = false
+    @State private var isTesting = false
     @State private var maxResults: Int = RecommendationConfig.maxResults
     @State private var prioritizeAuthors: Bool = RecommendationConfig.prioritizeAuthors
 
@@ -1258,20 +1286,63 @@ struct AIModelSettingsView: View {
         UserTasteProfile.build(from: libraryManager.books, reviews: libraryManager.userReviews)
     }
 
+    private var collaborativeMatchesCount: Int {
+        OnDeviceRecommendationService.findCollaborativeCandidates(
+            profile: profile,
+            allReviews: libraryManager.reviews,
+            currentUsername: libraryManager.currentUser?.name
+        ).count
+    }
+
     var body: some View {
         Form {
-            Section(header: Text("Motor de Recomendações")) {
-                HStack {
-                    Text("Motor")
-                    Spacer()
-                    Text("Apple NaturalLanguage")
-                        .foregroundColor(.secondary)
+            Section(header: Text("Google Gemini (API Gratuita)")) {
+                SecureField("Chave API do Gemini", text: $apiKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Text("Obtém uma chave gratuita em aistudio.google.com. A chave é guardada no Keychain do dispositivo.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                TextField("Modelo Gemini", text: $modelName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button("gemini-2.5-flash (Recomendado)") {
+                    modelName = "gemini-2.5-flash"
                 }
-                HStack {
-                    Text("Execução")
-                    Spacer()
-                    Text("100% no dispositivo")
-                        .foregroundColor(.green)
+
+                Button("gemini-2.5-flash-lite (Mais rápido)") {
+                    modelName = "gemini-2.5-flash-lite"
+                }
+
+                Button {
+                    Task { await saveAndTestGemini() }
+                } label: {
+                    HStack {
+                        Text("Guardar e Testar Gemini")
+                        Spacer()
+                        if isTesting {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isTesting)
+
+                if !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("Remover chave (usar apenas local)", role: .destructive) {
+                        apiKey = ""
+                        GeminiConfig.apiKey = ""
+                        statusMessage = "Chave removida. A usar filtragem colaborativa e géneros locais."
+                        isConnected = false
+                    }
+                }
+
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundColor(isConnected ? .green : .red)
                 }
             }
 
@@ -1295,6 +1366,13 @@ struct AIModelSettingsView: View {
                         .foregroundColor(.secondary)
                 }
 
+                HStack {
+                    Text("Sugestões de leitores semelhantes")
+                    Spacer()
+                    Text("\(collaborativeMatchesCount)")
+                        .foregroundColor(.secondary)
+                }
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Autores favoritos")
                         .font(.subheadline)
@@ -1304,20 +1382,27 @@ struct AIModelSettingsView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Palavras-chave detetadas")
-                        .font(.subheadline)
-                    Text(profile.keywords.isEmpty
-                         ? "Adiciona avaliações para melhorar o perfil."
-                         : profile.keywords.joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
             }
         }
-        .navigationTitle("IA Local")
+        .navigationTitle("IA de Recomendações")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @MainActor
+    private func saveAndTestGemini() async {
+        isTesting = true
+        GeminiConfig.apiKey = apiKey
+        GeminiConfig.modelName = modelName
+        apiKey = GeminiConfig.apiKey
+        modelName = GeminiConfig.modelName
+
+        let (ok, message) = await OnDeviceRecommendationService().testGeminiConnection(
+            apiKey: apiKey,
+            model: modelName
+        )
+        isConnected = ok
+        statusMessage = message
+        isTesting = false
     }
 }
 
