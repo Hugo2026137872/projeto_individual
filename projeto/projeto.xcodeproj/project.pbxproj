@@ -50,6 +50,7 @@
 		9ADFD60330B8A51A00DC9540 /* Services.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
 		9ADFD60530B8A55700DC9540 /* BarcodeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeScannerView.swift; sourceTree = "<group>"; };
 		9ADFD60730B8A59E00DC9540 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		9ADFD60930B8A5B000DC9540 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -107,6 +108,7 @@
 				9ADFD60330B8A51A00DC9540 /* Services.swift */,
 				9ADFD60530B8A55700DC9540 /* BarcodeScannerView.swift */,
 				9ADFD60730B8A59E00DC9540 /* Views.swift */,
+				9ADFD60930B8A5B000DC9540 /* Info.plist */,
 			);
 			path = projeto;
 			sourceTree = "<group>";
@@ -431,6 +433,9 @@
 				DEVELOPMENT_ASSET_PATHS = "\"projeto/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = projeto/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BookNest;
+				INFOPLIST_KEY_NSCameraUsageDescription = "O BookNest precisa de acesso à câmara para ler códigos de barras ISBN de livros.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -459,6 +464,9 @@
 				DEVELOPMENT_ASSET_PATHS = "\"projeto/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = projeto/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BookNest;
+				INFOPLIST_KEY_NSCameraUsageDescription = "O BookNest precisa de acesso à câmara para ler códigos de barras ISBN de livros.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
