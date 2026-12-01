@@ -193,7 +193,7 @@ enum RecommendationConfig {
 
 // MARK: - Google Gemini API Configuration
 enum GeminiConfig {
-    static let defaultModelName = "gemini-2.5-flash"
+    static let defaultModelName = "gemini-3.8-flash"
     private static let modelNameKey = "booknest_gemini_model_name"
     private static let apiKeyAccount = "gemini_api_key"
 
@@ -219,7 +219,13 @@ enum GeminiConfig {
         get {
             let saved = UserDefaults.standard.string(forKey: modelNameKey)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return saved.isEmpty ? defaultModelName : saved
+            if saved.isEmpty || saved == "gemini-2.5-flash" {
+                return defaultModelName
+            }
+            if saved == "gemini-2.5-flash-lite" {
+                return "gemini-3.5-flash-lite"
+            }
+            return saved
         }
         set {
             let cleaned = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -700,6 +706,68 @@ class OnDeviceRecommendationService {
             return (true, "Ligado ao Gemini (\(targetModel)) com sucesso.")
         } catch {
             return (false, error.localizedDescription)
+        }
+    }
+
+    func fetchAvailableGeminiModels(apiKey: String) async throws -> [String] {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            throw RepositoryError.serverError(statusCode: 0, message: "Insere uma chave API do Gemini primeiro.")
+        }
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else {
+            throw RepositoryError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue(trimmedKey, forHTTPHeaderField: "x-goog-api-key")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            var errorMessage: String? = nil
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let errorObj = json["error"] as? [String: Any],
+               let msg = errorObj["message"] as? String {
+                errorMessage = msg
+            }
+            throw RepositoryError.serverError(
+                statusCode: httpResponse.statusCode,
+                message: errorMessage ?? "Erro ao listar modelos Gemini (HTTP \(httpResponse.statusCode))."
+            )
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            return []
+        }
+
+        var seen = Set<String>()
+        var result: [String] = []
+
+        for model in models {
+            guard let fullName = model["name"] as? String,
+                  let methods = model["supportedGenerationMethods"] as? [String],
+                  methods.contains("generateContent"),
+                  fullName.lowercased().contains("gemini") else {
+                continue
+            }
+            let shortName = fullName.replacingOccurrences(of: "models/", with: "")
+            if !seen.contains(shortName) {
+                seen.insert(shortName)
+                result.append(shortName)
+            }
+        }
+
+        return result.sorted { lhs, rhs in
+            let lhsFlash = lhs.contains("flash")
+            let rhsFlash = rhs.contains("flash")
+            if lhsFlash != rhsFlash { return lhsFlash && !rhsFlash }
+            return lhs > rhs
         }
     }
 

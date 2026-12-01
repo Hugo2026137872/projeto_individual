@@ -1276,6 +1276,8 @@ struct AIModelSettingsView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var apiKey: String = GeminiConfig.apiKey
     @State private var modelName: String = GeminiConfig.modelName
+    @State private var availableModels: [String] = []
+    @State private var isLoadingModels = false
     @State private var statusMessage: String? = nil
     @State private var isConnected = false
     @State private var isTesting = false
@@ -1309,12 +1311,37 @@ struct AIModelSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
-                Button("gemini-2.5-flash (Recomendado)") {
-                    modelName = "gemini-2.5-flash"
+                Button("gemini-3.8-flash (Recomendado)") {
+                    modelName = "gemini-3.8-flash"
                 }
 
-                Button("gemini-2.5-flash-lite (Mais rápido)") {
-                    modelName = "gemini-2.5-flash-lite"
+                Button("gemini-3.6-flash (Estável)") {
+                    modelName = "gemini-3.6-flash"
+                }
+
+                Button("gemini-3.5-flash-lite (Mais rápido)") {
+                    modelName = "gemini-3.5-flash-lite"
+                }
+
+                Button {
+                    Task { await loadAvailableModels() }
+                } label: {
+                    HStack {
+                        Text("Carregar modelos disponíveis da API")
+                        Spacer()
+                        if isLoadingModels {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isLoadingModels || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if !availableModels.isEmpty {
+                    Picker("Escolher modelo da conta", selection: $modelName) {
+                        ForEach(availableModels, id: \.self) { model in
+                            Text(model).tag(model)
+                        }
+                    }
                 }
 
                 Button {
@@ -1334,6 +1361,7 @@ struct AIModelSettingsView: View {
                     Button("Remover chave (usar apenas local)", role: .destructive) {
                         apiKey = ""
                         GeminiConfig.apiKey = ""
+                        availableModels = []
                         statusMessage = "Chave removida. A usar filtragem colaborativa e géneros locais."
                         isConnected = false
                     }
@@ -1403,6 +1431,24 @@ struct AIModelSettingsView: View {
         isConnected = ok
         statusMessage = message
         isTesting = false
+    }
+
+    @MainActor
+    private func loadAvailableModels() async {
+        isLoadingModels = true
+        do {
+            let models = try await OnDeviceRecommendationService().fetchAvailableGeminiModels(apiKey: apiKey)
+            availableModels = models
+            if let first = models.first, !models.contains(modelName) {
+                modelName = first
+            }
+            isConnected = true
+            statusMessage = "\(models.count) modelos disponíveis carregados."
+        } catch {
+            isConnected = false
+            statusMessage = error.localizedDescription
+        }
+        isLoadingModels = false
     }
 }
 
