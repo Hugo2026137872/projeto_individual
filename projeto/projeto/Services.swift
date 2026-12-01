@@ -275,10 +275,13 @@ class OnDeviceRecommendationService {
         _ candidates: [Book],
         profile: UserTasteProfile,
         prioritizeAuthors: Bool = true,
-        limit: Int = 5
+        limit: Int = 5,
+        maxPerAuthor: Int = 1,
+        excludingIDs: Set<String> = [],
+        randomizeWithinTiers: Bool = false
     ) -> [RecommendedBook] {
         var seenTitles = profile.ownedNormalizedTitles
-        var scored: [(book: Book, score: Double, reason: String)] = []
+        var scored: [(book: Book, primaryAuthorKey: String, score: Double, reason: String)] = []
 
         let favoriteAuthorSet = Set(profile.favoriteAuthors.map { $0.lowercased() })
 
@@ -298,6 +301,7 @@ class OnDeviceRecommendationService {
             let candidateAuthorsLower = candidate.authors.map {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             }
+            let primaryAuthorKey = candidateAuthorsLower.first(where: { !$0.isEmpty && $0 != "autor desconhecido" }) ?? candidate.id
 
             if let matchedAuthor = candidateAuthorsLower.first(where: { favoriteAuthorSet.contains($0) }) {
                 score += prioritizeAuthors ? 4.0 : 2.0
@@ -335,6 +339,14 @@ class OnDeviceRecommendationService {
                 score += 0.5
             }
 
+            if excludingIDs.contains(candidate.id) {
+                score -= 5.0
+            }
+
+            if randomizeWithinTiers {
+                score += Double.random(in: 0.0...0.6)
+            }
+
             let reason: String
             if let matchedLikedTitle {
                 reason = "Do mesmo autor de '\(matchedLikedTitle)', que está nos teus gostos."
@@ -346,28 +358,86 @@ class OnDeviceRecommendationService {
                 reason = "Sugestão popular para começares a tua biblioteca."
             }
 
-            scored.append((candidate, score, reason))
+            scored.append((candidate, primaryAuthorKey, score, reason))
         }
 
-        return scored
-            .sorted { $0.score > $1.score }
-            .prefix(limit)
-            .map { RecommendedBook(book: $0.book, reason: $0.reason) }
+        let sorted = scored.sorted { $0.score > $1.score }
+        var authorCounts: [String: Int] = [:]
+        var selected: [RecommendedBook] = []
+        var skipped: [(book: Book, primaryAuthorKey: String, score: Double, reason: String)] = []
+
+        for item in sorted {
+            if selected.count >= limit { break }
+            let count = authorCounts[item.primaryAuthorKey, default: 0]
+            if count < maxPerAuthor {
+                authorCounts[item.primaryAuthorKey] = count + 1
+                selected.append(RecommendedBook(book: item.book, reason: item.reason))
+            } else {
+                skipped.append(item)
+            }
+        }
+
+        if selected.count < limit {
+            for item in skipped {
+                if selected.count >= limit { break }
+                selected.append(RecommendedBook(book: item.book, reason: item.reason))
+            }
+        }
+
+        return selected
     }
 
-    func getRecommendations(for userBooks: [Book], reviews: [Review]) async throws -> [RecommendedBook] {
+    func getRecommendations(
+        for userBooks: [Book],
+        reviews: [Review],
+        excludingIDs: Set<String> = []
+    ) async throws -> [RecommendedBook] {
         let profile = UserTasteProfile.build(from: userBooks, reviews: reviews)
 
-        var queries = Array(profile.favoriteAuthors.prefix(3)) + Array(profile.keywords.prefix(2))
-        if queries.isEmpty {
-            queries = ["classic fiction bestseller"]
+        let authorQueries: [String] = profile.favoriteAuthors.count > 3
+            ? Array(profile.favoriteAuthors.shuffled().prefix(3))
+            : Array(profile.favoriteAuthors.prefix(3))
+
+        let keywordQueries: [String] = profile.keywords.count > 3
+            ? Array(profile.keywords.shuffled().prefix(3))
+            : Array(profile.keywords.prefix(3))
+
+        var rawQueries = authorQueries + keywordQueries
+
+        let discoveryQueries = [
+            "award winning fiction",
+            "modern literature bestseller",
+            "science fiction fantasy",
+            "mystery thriller novel",
+            "historical fiction bestseller"
+        ]
+
+        if profile.favoriteAuthors.count < 2 || rawQueries.count < 3 {
+            if let randomDiscovery = discoveryQueries.randomElement() {
+                rawQueries.append(randomDiscovery)
+            }
+        }
+
+        if rawQueries.isEmpty {
+            rawQueries = ["classic fiction bestseller", "award winning fiction"]
+        }
+
+        var seenQueries = Set<String>()
+        var uniqueQueries: [String] = []
+        for query in rawQueries {
+            let key = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !key.isEmpty && !seenQueries.contains(key) {
+                seenQueries.insert(key)
+                uniqueQueries.append(query)
+            }
+            if uniqueQueries.count >= 5 { break }
         }
 
         var allCandidates: [Book] = []
         var lastError: Error? = nil
         var anySuccess = false
 
-        for query in queries {
+        for query in uniqueQueries {
             do {
                 let results = try await openLibrary.searchBooks(query: query)
                 anySuccess = true
@@ -385,7 +455,10 @@ class OnDeviceRecommendationService {
             allCandidates,
             profile: profile,
             prioritizeAuthors: RecommendationConfig.prioritizeAuthors,
-            limit: RecommendationConfig.maxResults
+            limit: RecommendationConfig.maxResults,
+            maxPerAuthor: 1,
+            excludingIDs: excludingIDs,
+            randomizeWithinTiers: true
         )
     }
 }

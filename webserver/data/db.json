@@ -99,18 +99,6 @@
       "userRating": 4
     },
     {
-      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
-      "id": "OL893414W",
-      "title": "Dune",
-      "authors": [
-        "Frank Herbert"
-      ],
-      "isbn": "",
-      "coverURL": "https://covers.openlibrary.org/b/id/11481354-M.jpg",
-      "status": "Lido",
-      "userRating": 4
-    },
-    {
       "userId": "dd148894-3c3f-4fde-a040-6b14ef4fe789",
       "id": "OL893414W",
       "title": "Dune",
@@ -133,9 +121,142 @@
       "coverURL": "https://covers.openlibrary.org/b/id/6976407-M.jpg",
       "status": "Lido",
       "userRating": 4
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL2943602W",
+      "title": "Infinite Jest",
+      "authors": [
+        "David Foster Wallace"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8237639-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL45018229W",
+      "title": "Crime and Punishment",
+      "authors": [
+        "Fyodor Dostoevsky"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/15183762-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL81613W",
+      "title": "It",
+      "authors": [
+        "Stephen King"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8569284-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL34535719W",
+      "title": "As Coisas que Você Só Vê Quando Desacelera",
+      "authors": [
+        "Haemin Sunim"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/13341719-M.jpg",
+      "status": "Lido",
+      "userRating": 3
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL23166W",
+      "title": "East of Eden",
+      "authors": [
+        "John Steinbeck"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/11386937-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "OL848771W",
+      "title": "Os Lusíadas",
+      "authors": [
+        "Luís de Camões",
+        "Souza Botelho"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/5943496-M.jpg",
+      "status": "Lido",
+      "userRating": 5
     }
   ],
   "reviews": [
+    {
+      "id": "5A7AA9B4-ED4D-456E-B90B-716E7589BC9E",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL23166W",
+      "bookTitle": "East of Eden",
+      "username": "Teste2",
+      "content": "Dada",
+      "rating": 5,
+      "date": "2026-12-01T10:08:28.000Z"
+    },
+    {
+      "id": "3390282C-30BF-4877-AED3-5C90418D3697",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL34535719W",
+      "bookTitle": "As Coisas que Você Só Vê Quando Desacelera",
+      "username": "Teste2",
+      "content": "A",
+      "rating": 3,
+      "date": "2026-12-01T10:08:18.000Z"
+    },
+    {
+      "id": "FAEE26BC-DD65-4C1E-BE45-D52E3B670D2B",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL848771W",
+      "bookTitle": "Os Lusíadas",
+      "username": "Teste2",
+      "content": "A",
+      "rating": 5,
+      "date": "2026-12-01T10:08:06.000Z"
+    },
+    {
+      "id": "FDE42829-143B-403F-8F67-6F8852128656",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL81613W",
+      "bookTitle": "It",
+      "username": "Teste2",
+      "content": "Adada",
+      "rating": 5,
+      "date": "2026-12-01T10:07:06.000Z"
+    },
+    {
+      "id": "5F49905A-3DD4-4596-8EA6-94F0BE77CB39",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL45018229W",
+      "bookTitle": "Crime and Punishment",
+      "username": "Teste2",
+      "content": "A",
+      "rating": 5,
+      "date": "2026-12-01T10:05:03.000Z"
+    },
+    {
+      "id": "E6BB546A-A382-4F36-8247-BEFC8D07C5F0",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "OL2943602W",
+      "bookTitle": "Infinite Jest",
+      "username": "Teste2",
+      "content": "Bom",
+      "rating": 5,
+      "date": "2026-12-01T10:04:23.000Z"
+    },
     {
       "id": "0036100E-93D6-43C0-837E-7ABAAB266175",
       "userId": "dd148894-3c3f-4fde-a040-6b14ef4fe789",

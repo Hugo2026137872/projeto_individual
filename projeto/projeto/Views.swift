@@ -548,8 +548,16 @@ struct RecomendacoesView: View {
     @State private var recomendacoes: [RecommendedBook] = []
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
+    @State private var lastLibrarySignature: String = ""
     
     private let recommendationService = OnDeviceRecommendationService()
+
+    private var librarySignature: String {
+        libraryManager.books
+            .map { "\($0.id):\($0.status.rawValue):\($0.userRating ?? 0)" }
+            .sorted()
+            .joined(separator: "|")
+    }
     
     var body: some View {
         NavigationStack(path: $libraryManager.recommendationsPath) {
@@ -571,7 +579,7 @@ struct RecomendacoesView: View {
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                             Button("Tentar novamente") {
-                                Task { await carregarRecomendacoes() }
+                                Task { await carregarRecomendacoes(rotateCurrent: false) }
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(.green)
@@ -623,30 +631,33 @@ struct RecomendacoesView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: {
-                        Task { await carregarRecomendacoes() }
+                        Task { await carregarRecomendacoes(rotateCurrent: true) }
                     }) {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoading)
                 }
             }
-            .task {
-                if recomendacoes.isEmpty {
-                    await carregarRecomendacoes()
+            .task(id: librarySignature) {
+                if recomendacoes.isEmpty || lastLibrarySignature != librarySignature {
+                    await carregarRecomendacoes(rotateCurrent: false)
                 }
             }
         }
     }
     
     @MainActor
-    func carregarRecomendacoes() async {
+    func carregarRecomendacoes(rotateCurrent: Bool) async {
         isLoading = true
         errorMessage = nil
+        let excluding = rotateCurrent ? Set(recomendacoes.map { $0.book.id }) : Set<String>()
         do {
             recomendacoes = try await recommendationService.getRecommendations(
                 for: libraryManager.books,
-                reviews: libraryManager.userReviews
+                reviews: libraryManager.userReviews,
+                excludingIDs: excluding
             )
+            lastLibrarySignature = librarySignature
         } catch {
             errorMessage = error.localizedDescription
         }
