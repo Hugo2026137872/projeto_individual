@@ -542,23 +542,23 @@ struct PesquisaRow: View {
     }
 }
 
-// MARK: - Aba 3: Recomendações (Gemma 4)
+// MARK: - Aba 3: Recomendações (IA Local)
 struct RecomendacoesView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var recomendacoes: [RecommendedBook] = []
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
     
-    private let gemmaService = GemmaRecommendationService()
+    private let recommendationService = OnDeviceRecommendationService()
     
     var body: some View {
         NavigationStack(path: $libraryManager.recommendationsPath) {
             List {
-                Section(header: Text("Sugestões geradas pelo \(AIConfig.modelName) com base na tua biblioteca").textCase(nil)) {
+                Section(header: Text("Sugestões geradas no dispositivo com base nos teus gostos").textCase(nil)) {
                     if isLoading {
                         HStack {
                             Spacer()
-                            ProgressView("O \(AIConfig.modelName) está a analisar os teus gostos...")
+                            ProgressView("A analisar os teus gostos no dispositivo...")
                                 .padding()
                             Spacer()
                         }
@@ -569,9 +569,6 @@ struct RecomendacoesView: View {
                                 .foregroundColor(.orange)
                             Text(errorMessage)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
-                            Text("Verifica o endereço do Ollama em Perfil → Gemma 4 (Ollama).")
-                                .font(.caption2)
                                 .foregroundColor(.secondary)
                             Button("Tentar novamente") {
                                 Task { await carregarRecomendacoes() }
@@ -646,7 +643,10 @@ struct RecomendacoesView: View {
         isLoading = true
         errorMessage = nil
         do {
-            recomendacoes = try await gemmaService.getRecommendations(for: libraryManager.books)
+            recomendacoes = try await recommendationService.getRecommendations(
+                for: libraryManager.books,
+                reviews: libraryManager.userReviews
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1003,7 +1003,7 @@ struct PerfilView: View {
 
                     Section(header: Text("Modelo de IA")) {
                         NavigationLink(value: ProfileDestination.aiModel) {
-                            Label("Gemma 4 (Ollama)", systemImage: "cpu")
+                            Label("IA Local (No Dispositivo)", systemImage: "cpu")
                         }
                     }
 
@@ -1239,74 +1239,74 @@ struct MyLikesView: View {
 }
 
 struct AIModelSettingsView: View {
-    @State private var ollamaURL: String = AIConfig.baseURL
-    @State private var modelName: String = AIConfig.modelName
-    @State private var statusMessage: String? = nil
-    @State private var isConnected = false
-    @State private var isTesting = false
+    @EnvironmentObject var libraryManager: LibraryManager
+    @State private var maxResults: Int = RecommendationConfig.maxResults
+    @State private var prioritizeAuthors: Bool = RecommendationConfig.prioritizeAuthors
+
+    private var profile: UserTasteProfile {
+        UserTasteProfile.build(from: libraryManager.books, reviews: libraryManager.userReviews)
+    }
 
     var body: some View {
         Form {
-            Section(header: Text("Servidor Ollama")) {
-                TextField("URL do Ollama", text: $ollamaURL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                TextField("Nome do modelo", text: $modelName)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Button("Usar IP Host (192.168.221.1:11434)") {
-                    ollamaURL = "http://192.168.221.1:11434"
+            Section(header: Text("Motor de Recomendações")) {
+                HStack {
+                    Text("Motor")
+                    Spacer()
+                    Text("Apple NaturalLanguage")
+                        .foregroundColor(.secondary)
                 }
-
-                Button("Usar Localhost (localhost:11434)") {
-                    ollamaURL = "http://localhost:11434"
+                HStack {
+                    Text("Execução")
+                    Spacer()
+                    Text("100% no dispositivo")
+                        .foregroundColor(.green)
                 }
             }
 
-            Section {
-                Button {
-                    Task { await saveAndTest() }
-                } label: {
-                    HStack {
-                        Text("Guardar e Testar Ligação")
-                        Spacer()
-                        if isTesting {
-                            ProgressView()
-                        }
+            Section(header: Text("Preferências")) {
+                Stepper("Número de sugestões: \(maxResults)", value: $maxResults, in: 3...10)
+                    .onChange(of: maxResults) { value in
+                        RecommendationConfig.maxResults = value
                     }
-                }
-                .disabled(isTesting || ollamaURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundColor(isConnected ? .green : .red)
+                Toggle("Priorizar autores favoritos", isOn: $prioritizeAuthors)
+                    .onChange(of: prioritizeAuthors) { value in
+                        RecommendationConfig.prioritizeAuthors = value
+                    }
+            }
+
+            Section(header: Text("Perfil detetado nos teus gostos")) {
+                HStack {
+                    Text("Livros nos gostos")
+                    Spacer()
+                    Text("\(profile.likedBooks.count)")
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Autores favoritos")
+                        .font(.subheadline)
+                    Text(profile.favoriteAuthors.isEmpty
+                         ? "Ainda sem autores favoritos."
+                         : profile.favoriteAuthors.prefix(5).joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Palavras-chave detetadas")
+                        .font(.subheadline)
+                    Text(profile.keywords.isEmpty
+                         ? "Adiciona avaliações para melhorar o perfil."
+                         : profile.keywords.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
         }
-        .navigationTitle("Gemma 4 (Ollama)")
+        .navigationTitle("IA Local")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    @MainActor
-    private func saveAndTest() async {
-        isTesting = true
-        AIConfig.baseURL = ollamaURL
-        AIConfig.modelName = modelName
-        ollamaURL = AIConfig.baseURL
-        modelName = AIConfig.modelName
-
-        let ok = await GemmaRecommendationService().checkHealth()
-        isConnected = ok
-        if ok {
-            statusMessage = "Ligado ao Ollama em \(AIConfig.baseURL) (modelo: \(AIConfig.modelName))."
-        } else {
-            statusMessage = "Não foi possível ligar ao Ollama em \(AIConfig.baseURL)."
-        }
-        isTesting = false
     }
 }
 
@@ -1323,14 +1323,6 @@ struct DataManagementView: View {
                     Text("Servidor API")
                     Spacer()
                     Text(ServerConfig.baseURL)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                HStack {
-                    Text("Servidor Ollama")
-                    Spacer()
-                    Text(AIConfig.baseURL)
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)

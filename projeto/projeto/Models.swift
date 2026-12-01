@@ -56,12 +56,6 @@ struct Review: Identifiable, Codable, Hashable {
     }
 }
 
-struct AIRecommendationItem: Codable {
-    let title: String
-    let author: String
-    let reason: String
-}
-
 struct RecommendedBook: Identifiable {
     let id = UUID()
     let book: Book
