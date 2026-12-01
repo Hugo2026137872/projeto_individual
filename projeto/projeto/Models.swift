@@ -56,8 +56,20 @@ struct Review: Identifiable, Codable, Hashable {
     }
 }
 
+struct GeminiRecommendationItem: Codable {
+    let title: String
+    let author: String
+    let reason: String
+}
+
 struct RecommendedBook: Identifiable {
     let id = UUID()
     let book: Book
     let reason: String
+}
+
+struct RecommendationResult {
+    let books: [RecommendedBook]
+    let engineLabel: String
+    let fallbackNotice: String?
 }

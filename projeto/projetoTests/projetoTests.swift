@@ -214,4 +214,68 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(rotatedBatch.count, 3)
         XCTAssertNotEqual(Set(rotatedBatch.map { $0.book.id }), excludedIDs)
     }
+
+    func testCollaborativeFilteringRecommendations() {
+        let eastOfEden = Book(
+            id: "isbn-east",
+            title: "East of Eden",
+            authors: ["John Steinbeck"],
+            isbn: "9780140186390",
+            coverURL: nil,
+            status: .read,
+            userRating: 5
+        )
+        let profile = UserTasteProfile.build(from: [eastOfEden], reviews: [])
+
+        let allReviews = [
+            Review(bookId: "isbn-east", bookTitle: "East of Eden", username: "Hugo", content: "Incrível.", rating: 5),
+            Review(bookId: "isbn-east", bookTitle: "East of Eden", username: "Maria", content: "Obra-prima.", rating: 5),
+            Review(bookId: "isbn-grapes", bookTitle: "The Grapes of Wrath", username: "Maria", content: "Muito bom.", rating: 5),
+            Review(bookId: "isbn-cook", bookTitle: "Unrelated Cooking Book", username: "João", content: "Boas receitas.", rating: 5)
+        ]
+
+        let candidates = OnDeviceRecommendationService.findCollaborativeCandidates(
+            profile: profile,
+            allReviews: allReviews,
+            currentUsername: "Hugo"
+        )
+
+        XCTAssertEqual(candidates.count, 1)
+        XCTAssertEqual(candidates.first?.bookId, "isbn-grapes")
+        XCTAssertEqual(candidates.first?.bookTitle, "The Grapes of Wrath")
+        XCTAssertEqual(candidates.first?.sharedLikedBookTitle, "East of Eden")
+    }
+
+    func testGeminiResponseParsing() throws {
+        let plainArray = """
+        [
+          {"title": "The Grapes of Wrath", "author": "John Steinbeck", "reason": "Partilha temas humanos semelhantes a East of Eden."}
+        ]
+        """
+        let parsedPlain = try OnDeviceRecommendationService.parseGeminiRecommendations(from: plainArray)
+        XCTAssertEqual(parsedPlain.count, 1)
+        XCTAssertEqual(parsedPlain.first?.title, "The Grapes of Wrath")
+
+        let fencedArray = """
+        ```json
+        [
+          {"title": "Stoner", "author": "John Williams", "reason": "Narrativa introspetiva marcante."}
+        ]
+        ```
+        """
+        let parsedFenced = try OnDeviceRecommendationService.parseGeminiRecommendations(from: fencedArray)
+        XCTAssertEqual(parsedFenced.count, 1)
+        XCTAssertEqual(parsedFenced.first?.author, "John Williams")
+
+        let wrappedObject = """
+        {
+          "recommendations": [
+            {"title": "1984", "author": "George Orwell", "reason": "Clássico distópico essencial."}
+          ]
+        }
+        """
+        let parsedWrapped = try OnDeviceRecommendationService.parseGeminiRecommendations(from: wrappedObject)
+        XCTAssertEqual(parsedWrapped.count, 1)
+        XCTAssertEqual(parsedWrapped.first?.title, "1984")
+    }
 }
