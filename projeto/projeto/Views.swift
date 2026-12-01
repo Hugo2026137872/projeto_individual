@@ -46,6 +46,7 @@ struct AuthView: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String? = nil
     @State private var showingServerSettings = false
+    @State private var displayedServerURL = ServerConfig.baseURL
     
     var body: some View {
         NavigationStack {
@@ -127,7 +128,7 @@ struct AuthView: View {
                     Button {
                         showingServerSettings = true
                     } label: {
-                        Label("Configurar Servidor (\(ServerConfig.baseURL))", systemImage: "gearshape")
+                        Label("Configurar Servidor (\(displayedServerURL))", systemImage: "gearshape")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -136,7 +137,9 @@ struct AuthView: View {
                 .padding()
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showingServerSettings) {
+            .sheet(isPresented: $showingServerSettings, onDismiss: {
+                displayedServerURL = ServerConfig.baseURL
+            }) {
                 NavigationStack {
                     SettingsView()
                         .toolbar {
@@ -183,6 +186,14 @@ struct AuthView: View {
 struct InicioView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     
+    private var featuredBooks: [Book] {
+        let readingBooks = libraryManager.books.filter { $0.status == .reading }
+        if !readingBooks.isEmpty {
+            return Array(readingBooks.prefix(5))
+        }
+        return Array(libraryManager.books.prefix(5))
+    }
+    
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -217,35 +228,42 @@ struct InicioView: View {
                             .bold()
                             .padding(.horizontal)
                         
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 16) {
-                                ZStack(alignment: .bottomLeading) {
-                                    Rectangle()
-                                        .fill(Color(UIColor.darkGray))
-                                        .frame(width: 300, height: 180)
-                                        .cornerRadius(16)
-                                    
-                                    VStack(alignment: .leading) {
-                                        Text("O Limiar do Amanhã")
-                                            .font(.title3)
-                                            .bold()
-                                            .foregroundColor(.white)
-                                        Text("Hugo Marques")
-                                            .font(.subheadline)
-                                            .foregroundColor(.white.opacity(0.8))
-                                        
-                                        HStack(spacing: 2) {
-                                            ForEach(0..<5) { _ in
-                                                Image(systemName: "star.fill").foregroundColor(.yellow).font(.caption)
-                                            }
-                                            Text("4.5").font(.caption).bold().foregroundColor(.white)
-                                        }
-                                        .padding(.top, 2)
+                        if featuredBooks.isEmpty {
+                            Button(action: { libraryManager.selectedTab = 1 }) {
+                                HStack(spacing: 16) {
+                                    Image(systemName: "books.vertical.fill")
+                                        .font(.system(size: 36))
+                                        .foregroundColor(.green)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("Começa a tua biblioteca")
+                                            .font(.headline)
+                                            .foregroundColor(.primary)
+                                        Text("Pesquisa livros ou lê o código de barras ISBN para acompanhar as tuas leituras.")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                            .multilineTextAlignment(.leading)
                                     }
-                                    .padding()
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
                                 }
+                                .padding()
+                                .background(Color(UIColor.secondarySystemBackground))
+                                .cornerRadius(16)
+                                .padding(.horizontal)
                             }
-                            .padding(.horizontal)
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 16) {
+                                    ForEach(featuredBooks) { book in
+                                        NavigationLink(value: book) {
+                                            FeaturedBookCard(book: book)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
                         }
                     }
                     
@@ -272,6 +290,9 @@ struct InicioView: View {
                 .padding(.top)
             }
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Book.self) { book in
+                LibraryBookDetailView(book: book)
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Text("BookNest").font(.title2).bold()
@@ -285,6 +306,52 @@ struct InicioView: View {
                 }
             }
         }
+    }
+}
+
+struct FeaturedBookCard: View {
+    let book: Book
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            AsyncImage(url: book.coverURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Color(UIColor.darkGray)
+            }
+            .frame(width: 280, height: 170)
+            .clipped()
+
+            LinearGradient(
+                colors: [.black.opacity(0.85), .black.opacity(0.2), .clear],
+                startPoint: .bottom,
+                endPoint: .top
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.status.rawValue)
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.green.opacity(0.85))
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
+
+                Text(book.title)
+                    .font(.title3)
+                    .bold()
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+
+                Text(book.authors.joined(separator: ", "))
+                    .font(.subheadline)
+                    .foregroundColor(.white.opacity(0.85))
+                    .lineLimit(1)
+            }
+            .padding()
+        }
+        .frame(width: 280, height: 170)
+        .cornerRadius(16)
     }
 }
 
@@ -315,8 +382,15 @@ struct PesquisarView: View {
     @State private var filtroSelecionado = "Todos"
     @State private var resultados: [Book] = []
     @State private var isSearching = false
+    @State private var searchError: String? = nil
     
     let filtros = ["Todos", "Ficção", "Não-ficção", "Fantasia", "História"]
+    private let filtroSubjects: [String: String] = [
+        "Ficção": "fiction",
+        "Não-ficção": "nonfiction",
+        "Fantasia": "fantasy",
+        "História": "history"
+    ]
     private let apiService = OpenLibraryService()
     
     var body: some View {
@@ -374,6 +448,24 @@ struct PesquisarView: View {
                 }
                 
                 List {
+                    if let searchError {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                            Text(searchError)
+                                .font(.caption)
+                            Spacer()
+                            Button("Tentar") {
+                                Task { await realizarPesquisa() }
+                            }
+                            .font(.caption.bold())
+                        }
+                        .padding(10)
+                        .background(Color.orange.opacity(0.12))
+                        .cornerRadius(10)
+                        .listRowSeparator(.hidden)
+                    }
+
                     Section(header: Text("Resultados").font(.headline).foregroundColor(.primary).textCase(nil)) {
                         if resultados.isEmpty && !isSearching {
                             Text(textoPesquisa.isEmpty ? "Escreva algo para pesquisar na Open Library." : "Nenhum livro encontrado.")
@@ -399,18 +491,21 @@ struct PesquisarView: View {
     
     @MainActor
     func realizarPesquisa() async {
-        guard !textoPesquisa.isEmpty else { return }
+        let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         isSearching = true
+        searchError = nil
         
-        var queryFinal = textoPesquisa
-        if filtroSelecionado != "Todos" {
-            queryFinal += " subject:\(filtroSelecionado.lowercased())"
+        var queryFinal = trimmed
+        if let subject = filtroSubjects[filtroSelecionado] {
+            queryFinal += " subject:\(subject)"
         }
         
         do {
             resultados = try await apiService.searchBooks(query: queryFinal)
         } catch {
             print("Erro ao pesquisar: \(error)")
+            searchError = "Erro ao pesquisar na Open Library: \(error.localizedDescription)"
             resultados = []
         }
         
@@ -452,20 +547,40 @@ struct RecomendacoesView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var recomendacoes: [RecommendedBook] = []
     @State private var isLoading = false
+    @State private var errorMessage: String? = nil
     
     private let gemmaService = GemmaRecommendationService()
     
     var body: some View {
         NavigationStack(path: $libraryManager.recommendationsPath) {
             List {
-                Section(header: Text("Sugestões geradas pelo Gemma 4 com base na tua biblioteca").textCase(nil)) {
+                Section(header: Text("Sugestões geradas pelo \(AIConfig.modelName) com base na tua biblioteca").textCase(nil)) {
                     if isLoading {
                         HStack {
                             Spacer()
-                            ProgressView("O Gemma 4 está a analisar os teus gostos...")
+                            ProgressView("O \(AIConfig.modelName) está a analisar os teus gostos...")
                                 .padding()
                             Spacer()
                         }
+                    } else if let errorMessage {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Não foi possível obter recomendações", systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline.bold())
+                                .foregroundColor(.orange)
+                            Text(errorMessage)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Text("Verifica o endereço do Ollama em Perfil → Gemma 4 (Ollama).")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                            Button("Tentar novamente") {
+                                Task { await carregarRecomendacoes() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 6)
                     } else if recomendacoes.isEmpty {
                         Text("Adiciona alguns livros à tua biblioteca e clica em atualizar para receberes sugestões personalizadas.")
                             .foregroundColor(.secondary)
@@ -529,7 +644,12 @@ struct RecomendacoesView: View {
     @MainActor
     func carregarRecomendacoes() async {
         isLoading = true
-        recomendacoes = await gemmaService.getRecommendations(for: libraryManager.books)
+        errorMessage = nil
+        do {
+            recomendacoes = try await gemmaService.getRecommendations(for: libraryManager.books)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         isLoading = false
     }
 }
@@ -676,6 +796,16 @@ struct LibraryBookDetailView: View {
     var currentBook: Book {
         libraryManager.books.first(where: { $0.id == book.id }) ?? book
     }
+
+    private var bookReviews: [Review] {
+        libraryManager.reviewsFor(book: currentBook)
+    }
+
+    private var averageRating: Double? {
+        guard !bookReviews.isEmpty else { return nil }
+        let total = bookReviews.reduce(0) { $0 + $1.rating }
+        return Double(total) / Double(bookReviews.count)
+    }
     
     var body: some View {
         ScrollView {
@@ -699,9 +829,28 @@ struct LibraryBookDetailView: View {
                             .foregroundColor(.secondary)
                         
                         HStack(spacing: 2) {
-                            ForEach(0..<4) { _ in Image(systemName: "star.fill").foregroundColor(.yellow).font(.caption) }
-                            Image(systemName: "star.fill").foregroundColor(.gray.opacity(0.4)).font(.caption)
-                            Text("4,5 (1.234)").font(.caption).foregroundColor(.secondary).padding(.leading, 4)
+                            if let averageRating {
+                                let filledStars = Int(averageRating.rounded())
+                                ForEach(1...5, id: \.self) { star in
+                                    Image(systemName: "star.fill")
+                                        .foregroundColor(star <= filledStars ? .yellow : .gray.opacity(0.4))
+                                        .font(.caption)
+                                }
+                                Text(String(format: "%.1f (%d)", averageRating, bookReviews.count))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .padding(.leading, 4)
+                            } else {
+                                ForEach(1...5, id: \.self) { _ in
+                                    Image(systemName: "star")
+                                        .foregroundColor(.gray.opacity(0.4))
+                                        .font(.caption)
+                                }
+                                Text("Sem avaliações")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .padding(.leading, 4)
+                            }
                         }
                     }
                 }
@@ -770,14 +919,14 @@ struct LibraryBookDetailView: View {
                 .background(Color(UIColor.secondarySystemBackground))
                 .cornerRadius(12)
                 
-                let bookReviews = libraryManager.reviewsFor(book: currentBook)
-                if !bookReviews.isEmpty {
+                let reviewsToShow = bookReviews
+                if !reviewsToShow.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Avaliações e críticas (\(bookReviews.count))")
+                        Text("Avaliações e críticas (\(reviewsToShow.count))")
                             .font(.headline)
                             .padding(.top, 8)
                         
-                        ForEach(bookReviews) { review in
+                        ForEach(reviewsToShow) { review in
                             ReviewCardView(review: review)
                         }
                     }
@@ -881,13 +1030,13 @@ struct PerfilView: View {
                 case .reviews:
                     MyReviewsListView()
                 case .likes:
-                    Text("Os meus gostos")
+                    MyLikesView()
                 case .settings:
                     SettingsView()
                 case .aiModel:
-                    Text("Gemma 4 (Ollama Local)")
+                    AIModelSettingsView()
                 case .dataManagement:
-                    Text("Gestão de dados")
+                    DataManagementView()
                 }
             }
         }
@@ -1006,6 +1155,249 @@ struct SettingsView: View {
     }
 }
 
+struct MyLikesView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+
+    private var favoriteBooks: [Book] {
+        libraryManager.books.filter { book in
+            if let rating = book.userRating, rating >= 4 {
+                return true
+            }
+            return libraryManager.reviewsFor(book: book).contains { $0.rating >= 4 }
+        }
+    }
+
+    private var readCount: Int {
+        libraryManager.books.filter { $0.status == .read }.count
+    }
+
+    private var readingCount: Int {
+        libraryManager.books.filter { $0.status == .reading }.count
+    }
+
+    var body: some View {
+        List {
+            Section(header: Text("Resumo de Leitura")) {
+                HStack {
+                    Label("Total na biblioteca", systemImage: "books.vertical")
+                    Spacer()
+                    Text("\(libraryManager.books.count)").foregroundColor(.secondary)
+                }
+                HStack {
+                    Label("Livros lidos", systemImage: "checkmark.circle")
+                    Spacer()
+                    Text("\(readCount)").foregroundColor(.secondary)
+                }
+                HStack {
+                    Label("A ler atualmente", systemImage: "book")
+                    Spacer()
+                    Text("\(readingCount)").foregroundColor(.secondary)
+                }
+                HStack {
+                    Label("Avaliações escritas", systemImage: "star")
+                    Spacer()
+                    Text("\(libraryManager.userReviews.count)").foregroundColor(.secondary)
+                }
+            }
+
+            Section(header: Text("Livros com melhor avaliação (4★ ou mais)")) {
+                if favoriteBooks.isEmpty {
+                    Text("Avalia livros com 4 ou 5 estrelas para aparecerem nos teus favoritos.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(favoriteBooks) { book in
+                        NavigationLink(destination: LibraryBookDetailView(book: book)) {
+                            HStack(spacing: 12) {
+                                AsyncImage(url: book.coverURL) { image in
+                                    image.resizable().scaledToFill()
+                                } placeholder: {
+                                    Rectangle().fill(Color.gray.opacity(0.3))
+                                }
+                                .frame(width: 44, height: 66)
+                                .cornerRadius(6)
+                                .clipped()
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(book.title)
+                                        .font(.headline)
+                                        .lineLimit(2)
+                                    Text(book.authors.joined(separator: ", "))
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Os meus gostos")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct AIModelSettingsView: View {
+    @State private var ollamaURL: String = AIConfig.baseURL
+    @State private var modelName: String = AIConfig.modelName
+    @State private var statusMessage: String? = nil
+    @State private var isConnected = false
+    @State private var isTesting = false
+
+    var body: some View {
+        Form {
+            Section(header: Text("Servidor Ollama")) {
+                TextField("URL do Ollama", text: $ollamaURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                TextField("Nome do modelo", text: $modelName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button("Usar IP Host (192.168.221.1:11434)") {
+                    ollamaURL = "http://192.168.221.1:11434"
+                }
+
+                Button("Usar Localhost (localhost:11434)") {
+                    ollamaURL = "http://localhost:11434"
+                }
+            }
+
+            Section {
+                Button {
+                    Task { await saveAndTest() }
+                } label: {
+                    HStack {
+                        Text("Guardar e Testar Ligação")
+                        Spacer()
+                        if isTesting {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isTesting || ollamaURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundColor(isConnected ? .green : .red)
+                }
+            }
+        }
+        .navigationTitle("Gemma 4 (Ollama)")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @MainActor
+    private func saveAndTest() async {
+        isTesting = true
+        AIConfig.baseURL = ollamaURL
+        AIConfig.modelName = modelName
+        ollamaURL = AIConfig.baseURL
+        modelName = AIConfig.modelName
+
+        let ok = await GemmaRecommendationService().checkHealth()
+        isConnected = ok
+        if ok {
+            statusMessage = "Ligado ao Ollama em \(AIConfig.baseURL) (modelo: \(AIConfig.modelName))."
+        } else {
+            statusMessage = "Não foi possível ligar ao Ollama em \(AIConfig.baseURL)."
+        }
+        isTesting = false
+    }
+}
+
+struct DataManagementView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @State private var isSyncing = false
+    @State private var feedbackMessage: String? = nil
+    @State private var showClearCacheAlert = false
+
+    var body: some View {
+        Form {
+            Section(header: Text("Estado da Sincronização")) {
+                HStack {
+                    Text("Servidor API")
+                    Spacer()
+                    Text(ServerConfig.baseURL)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                HStack {
+                    Text("Servidor Ollama")
+                    Spacer()
+                    Text(AIConfig.baseURL)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                HStack {
+                    Text("Livros sincronizados")
+                    Spacer()
+                    Text("\(libraryManager.books.count)")
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Text("Avaliações sincronizadas")
+                    Spacer()
+                    Text("\(libraryManager.reviews.count)")
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Section {
+                Button {
+                    Task {
+                        isSyncing = true
+                        await libraryManager.loadInitialData()
+                        isSyncing = false
+                        feedbackMessage = libraryManager.errorMessage ?? "Dados sincronizados com sucesso."
+                    }
+                } label: {
+                    HStack {
+                        Label("Sincronizar agora", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        if isSyncing {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isSyncing)
+
+                Button(role: .destructive) {
+                    showClearCacheAlert = true
+                } label: {
+                    Label("Limpar cache local", systemImage: "trash")
+                }
+            }
+
+            if let feedbackMessage {
+                Section {
+                    Text(feedbackMessage)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Gestão de dados")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Limpar cache local?", isPresented: $showClearCacheAlert) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Limpar", role: .destructive) {
+                UserDefaults.standard.removeObject(forKey: "booknest_saved_books_v1")
+                UserDefaults.standard.removeObject(forKey: "booknest_saved_reviews_v1")
+                feedbackMessage = "Cache local limpa com sucesso."
+            }
+        } message: {
+            Text("Remove apenas dados guardados localmente em cache; a tua conta no servidor não é afetada.")
+        }
+    }
+}
+
 // MARK: - Vistas Auxiliares (Scanner e Detalhes)
 struct ScanContainerView: View {
     @EnvironmentObject var libraryManager: LibraryManager
@@ -1015,6 +1407,7 @@ struct ScanContainerView: View {
     @State private var manualISBN: String = ""
     @State private var isFetching = false
     @State private var foundBook: Book?
+    @State private var searchError: String? = nil
     
     private let openLibraryService = OpenLibraryService()
     
@@ -1022,12 +1415,13 @@ struct ScanContainerView: View {
         NavigationStack {
             VStack(spacing: 20) {
                 if let book = foundBook {
-                    BookDetailView(book: book)
+                    BookDetailView(book: book, onCloseParent: { dismiss() })
                     
                     Button("Pesquisar outro livro") {
                         foundBook = nil
                         manualISBN = ""
                         scannedISBN = nil
+                        searchError = nil
                     }
                     .padding(.top)
                 } else {
@@ -1042,17 +1436,26 @@ struct ScanContainerView: View {
                         
                         TextField("Ex: 9780132350884", text: $manualISBN)
                             .textFieldStyle(.roundedBorder)
-                            .keyboardType(.numberPad)
+                            .keyboardType(.numbersAndPunctuation)
+                            .autocorrectionDisabled()
                             .padding(.horizontal)
                         
                         Button("Pesquisar") {
-                            let cleanISBN = manualISBN.replacingOccurrences(of: " ", with: "")
+                            let cleanISBN = OpenLibraryService.normalizeISBN(manualISBN)
                             if !cleanISBN.isEmpty {
                                 Task { await fetchBookData(isbn: cleanISBN) }
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(manualISBN.isEmpty)
+                        .disabled(OpenLibraryService.normalizeISBN(manualISBN).isEmpty || isFetching)
+
+                        if let searchError {
+                            Text(searchError)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        }
                     }
                     .padding()
                     .background(Color(UIColor.secondarySystemBackground))
@@ -1101,9 +1504,20 @@ struct ScanContainerView: View {
         }
     }
     
+    @MainActor
     func fetchBookData(isbn: String) async {
         isFetching = true
-        foundBook = try? await openLibraryService.fetchBookBy(isbn: isbn)
+        searchError = nil
+        do {
+            let book = try await openLibraryService.fetchBookBy(isbn: isbn)
+            if let book {
+                foundBook = book
+            } else {
+                searchError = "Nenhum livro encontrado para o ISBN \(isbn)."
+            }
+        } catch {
+            searchError = "Erro ao pesquisar ISBN: \(error.localizedDescription)"
+        }
         isFetching = false
     }
 }
@@ -1111,14 +1525,18 @@ struct ScanContainerView: View {
 struct BookDetailView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     var book: Book
+    var onCloseParent: (() -> Void)? = nil
     
     @State private var mostrarSucesso = false
-    @State private var bookReviews: [Review] = []
     @State private var isLoadingReviews = false
     @Environment(\.dismiss) var dismiss
     
     var livroJaAdicionado: Bool {
         libraryManager.books.contains(where: { $0.id == book.id })
+    }
+
+    private var bookReviews: [Review] {
+        libraryManager.reviewsFor(book: book)
     }
     
     private var averageRating: Double? {
@@ -1170,12 +1588,18 @@ struct BookDetailView: View {
                 }
                 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Sinopse")
+                    Text("Detalhes do livro")
                         .font(.headline)
-                    Text("Um livro fascinante adicionado através da Open Library API. Descubra mais sobre o universo literário desta obra e acompanhe a sua leitura na biblioteca pessoal.")
+                    if !book.isbn.isEmpty {
+                        Text("ISBN: \(book.isbn)")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    Text("Dados obtidos através da Open Library. Adiciona este livro à tua biblioteca para acompanhar o progresso de leitura.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top)
                 
                 VStack(alignment: .leading, spacing: 12) {
@@ -1239,18 +1663,18 @@ struct BookDetailView: View {
         }
         .navigationTitle("Detalhes")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            Task { await loadBookReviews() }
+        .task(id: book.id) {
+            await loadBookReviews()
         }
         .fullScreenCover(isPresented: $mostrarSucesso) {
-            EcraSucessoView(tituloLivro: book.title)
+            EcraSucessoView(tituloLivro: book.title, onGoToLibrary: onCloseParent)
         }
     }
     
     @MainActor
     private func loadBookReviews() async {
         isLoadingReviews = true
-        bookReviews = await libraryManager.fetchReviewsForBook(book)
+        _ = await libraryManager.fetchReviewsForBook(book)
         isLoadingReviews = false
     }
 }
@@ -1259,6 +1683,7 @@ struct BookDetailView: View {
 struct EcraSucessoView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     var tituloLivro: String
+    var onGoToLibrary: (() -> Void)? = nil
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
@@ -1295,6 +1720,7 @@ struct EcraSucessoView: View {
                 Button(action: {
                     libraryManager.selectedTab = 3
                     dismiss()
+                    onGoToLibrary?()
                 }) {
                     Text("Ver na biblioteca")
                         .font(.headline)
@@ -1329,6 +1755,8 @@ struct WriteReviewView: View {
     
     @State private var rating: Int = 4
     @State private var comment: String = ""
+    @State private var isSubmitting = false
+    @State private var submitError: String? = nil
     private let maxCharacters = 500
     
     var body: some View {
@@ -1407,24 +1835,54 @@ struct WriteReviewView: View {
                     }
                 }
                 
+                if let submitError {
+                    Text(submitError)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                }
+
                 Button(action: {
-                    let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-                    libraryManager.addReview(bookId: book.id, bookTitle: book.title, content: trimmed, rating: rating)
-                    dismiss()
+                    Task { await submitReview() }
                 }) {
-                    Text("Publicar")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding()
+                    HStack {
+                        if isSubmitting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Text("Publicar")
+                                .font(.headline)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(UIColor.darkGray))
-                .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isSubmitting || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding()
         }
         .navigationTitle("Avaliar")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @MainActor
+    private func submitReview() async {
+        isSubmitting = true
+        submitError = nil
+        let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let success = await libraryManager.addReview(
+            bookId: book.id,
+            bookTitle: book.title,
+            content: trimmed,
+            rating: rating
+        )
+        isSubmitting = false
+        if success {
+            dismiss()
+        } else {
+            submitError = libraryManager.errorMessage ?? "Erro ao publicar avaliação."
+        }
     }
 }
 

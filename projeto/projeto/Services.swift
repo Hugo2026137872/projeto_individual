@@ -1,17 +1,31 @@
 import Foundation
 import Combine
 import SwiftUI
+import Security
 
 // MARK: - Open Library API Service
 class OpenLibraryService {
+    static func normalizeISBN(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: " ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func fetchBookBy(isbn: String) async throws -> Book? {
-        let urlString = "https://openlibrary.org/api/books?bibkeys=ISBN:\(isbn)&format=json&jscmd=data"
+        let cleanISBN = Self.normalizeISBN(isbn)
+        guard !cleanISBN.isEmpty else { return nil }
+
+        let urlString = "https://openlibrary.org/api/books?bibkeys=ISBN:\(cleanISBN)&format=json&jscmd=data"
         guard let url = URL(string: urlString) else { return nil }
         
-        let (data, _) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let httpResponse = response as? HTTPURLResponse,
+           !(200..<300).contains(httpResponse.statusCode) {
+            throw URLError(.badServerResponse)
+        }
         
         if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-           let bookData = json["ISBN:\(isbn)"] as? [String: Any] {
+           let bookData = json["ISBN:\(cleanISBN)"] as? [String: Any] {
             
             let title = bookData["title"] as? String ?? "Título Desconhecido"
             var authorsList: [String] = []
@@ -25,7 +39,7 @@ class OpenLibraryService {
                 coverURL = URL(string: mediumCover)
             }
             
-            return Book(id: isbn, title: title, authors: authorsList, isbn: isbn, coverURL: coverURL)
+            return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL)
         }
         return nil
     }
@@ -37,7 +51,11 @@ class OpenLibraryService {
             return []
         }
         
-        let (data, _) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let httpResponse = response as? HTTPURLResponse,
+           !(200..<300).contains(httpResponse.statusCode) {
+            throw URLError(.badServerResponse)
+        }
         
         if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
            let docs = json["docs"] as? [[String: Any]] {
@@ -61,48 +79,117 @@ class OpenLibraryService {
     }
 }
 
+// MARK: - AI Configuration (Ollama)
+enum AIConfig {
+    static let defaultBaseURL = "http://192.168.221.1:11434"
+    static let defaultModelName = "gemma4"
+    private static let baseURLKey = "booknest_ollama_base_url"
+    private static let modelNameKey = "booknest_ollama_model_name"
+
+    static var baseURL: String {
+        get {
+            let saved = UserDefaults.standard.string(forKey: baseURLKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return saved.isEmpty ? defaultBaseURL : saved.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        }
+        set {
+            let cleaned = newValue
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            UserDefaults.standard.set(cleaned, forKey: baseURLKey)
+        }
+    }
+
+    static var modelName: String {
+        get {
+            let saved = UserDefaults.standard.string(forKey: modelNameKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return saved.isEmpty ? defaultModelName : saved
+        }
+        set {
+            let cleaned = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(cleaned.isEmpty ? defaultModelName : cleaned, forKey: modelNameKey)
+        }
+    }
+
+    static var generateURL: String { "\(baseURL)/api/generate" }
+    static var tagsURL: String { "\(baseURL)/api/tags" }
+}
+
 // MARK: - Gemma 4 AI Service (Ollama)
 class GemmaRecommendationService {
-    private let ollamaURL = "http://192.168.221.1:11434/api/generate"
-    private let modelName = "gemma4"
     private let openLibrary = OpenLibraryService()
-    
-    func getRecommendations(for userBooks: [Book]) async -> [RecommendedBook] {
-        let prompt = buildPrompt(from: userBooks)
-        
-        do {
-            let rawText = try await callLocalOllama(prompt: prompt)
-            
-            let cleanJSON = rawText
-                .replacingOccurrences(of: "```json", with: "")
-                .replacingOccurrences(of: "```", with: "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            
-            guard let data = cleanJSON.data(using: .utf8) else { return [] }
-            let suggestions = try JSONDecoder().decode([AIRecommendationItem].self, from: data)
-            
-            var results: [RecommendedBook] = []
-            for item in suggestions {
-                let query = "\(item.title) \(item.author)"
-                if let foundBook = try? await openLibrary.searchBooks(query: query).first {
-                    results.append(RecommendedBook(book: foundBook, reason: item.reason))
-                } else {
-                    let fallbackBook = Book(
-                        id: UUID().uuidString,
-                        title: item.title,
-                        authors: [item.author],
-                        isbn: "",
-                        coverURL: nil
-                    )
-                    results.append(RecommendedBook(book: fallbackBook, reason: item.reason))
-                }
+
+    static func parseRecommendations(from rawText: String) throws -> [AIRecommendationItem] {
+        let cleanJSON = rawText
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let decoder = JSONDecoder()
+
+        if let data = cleanJSON.data(using: .utf8) {
+            if let direct = try? decoder.decode([AIRecommendationItem].self, from: data) {
+                return direct
             }
-            return results
-            
-        } catch {
-            print("Erro ao comunicar com Gemma 4: \(error.localizedDescription)")
-            return []
+            if let wrapped = try? decoder.decode([String: [AIRecommendationItem]].self, from: data),
+               let firstArray = wrapped.values.first(where: { !$0.isEmpty }) ?? wrapped.values.first {
+                return firstArray
+            }
         }
+
+        if let startIndex = cleanJSON.firstIndex(of: "["),
+           let endIndex = cleanJSON.lastIndex(of: "]"),
+           startIndex <= endIndex {
+            let slice = String(cleanJSON[startIndex...endIndex])
+            if let sliceData = slice.data(using: .utf8),
+               let extracted = try? decoder.decode([AIRecommendationItem].self, from: sliceData) {
+                return extracted
+            }
+        }
+
+        throw RepositoryError.serverError(
+            statusCode: 0,
+            message: "Formato de resposta inválido do modelo IA."
+        )
+    }
+
+    func checkHealth() async -> Bool {
+        guard let url = URL(string: AIConfig.tagsURL) else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else { return false }
+            return (200..<300).contains(httpResponse.statusCode)
+        } catch {
+            return false
+        }
+    }
+
+    func getRecommendations(for userBooks: [Book]) async throws -> [RecommendedBook] {
+        let prompt = buildPrompt(from: userBooks)
+        let rawText = try await callLocalOllama(prompt: prompt)
+        let suggestions = try Self.parseRecommendations(from: rawText)
+
+        var results: [RecommendedBook] = []
+        for item in suggestions {
+            let query = "\(item.title) \(item.author)"
+            if let foundBook = try? await openLibrary.searchBooks(query: query).first {
+                results.append(RecommendedBook(book: foundBook, reason: item.reason))
+            } else {
+                let fallbackBook = Book(
+                    id: UUID().uuidString,
+                    title: item.title,
+                    authors: [item.author],
+                    isbn: "",
+                    coverURL: nil
+                )
+                results.append(RecommendedBook(book: fallbackBook, reason: item.reason))
+            }
+        }
+        return results
     }
     
     private func buildPrompt(from books: [Book]) -> String {
@@ -124,7 +211,7 @@ class GemmaRecommendationService {
     }
     
     private func callLocalOllama(prompt: String) async throws -> String {
-        guard let url = URL(string: ollamaURL) else { throw URLError(.badURL) }
+        guard let url = URL(string: AIConfig.generateURL) else { throw RepositoryError.invalidURL }
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -132,14 +219,23 @@ class GemmaRecommendationService {
         request.timeoutInterval = 120
         
         let payload: [String: Any] = [
-            "model": modelName,
+            "model": AIConfig.modelName,
             "prompt": prompt,
             "stream": false,
             "format": "json"
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw RepositoryError.serverError(
+                statusCode: httpResponse.statusCode,
+                message: parseServerErrorMessage(from: data) ?? "Erro do servidor Ollama (HTTP \(httpResponse.statusCode))."
+            )
+        }
         
         if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let responseText = json["response"] as? String {
@@ -169,18 +265,75 @@ enum ServerConfig {
     }
 }
 
-// MARK: - Auth Session Storage
+// MARK: - Auth Session Storage (Keychain for token + UserDefaults for profile)
+private enum KeychainHelper {
+    private static let service = "org.projeto.booknest"
+    private static let account = "auth_token"
+
+    static func save(_ value: String) {
+        guard let data = value.data(using: .utf8) else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        var attributes = query
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    static func read() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess,
+              let data = result as? Data,
+              let string = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return string
+    }
+
+    static func delete() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
 enum AuthSession {
     private static let tokenKey = "booknest_auth_token"
     private static let userKey = "booknest_auth_user"
     
     static var token: String? {
-        get { UserDefaults.standard.string(forKey: tokenKey) }
-        set {
-            if let newValue {
-                UserDefaults.standard.set(newValue, forKey: tokenKey)
-            } else {
+        get {
+            if let keychainToken = KeychainHelper.read() {
+                return keychainToken
+            }
+            if let legacyToken = UserDefaults.standard.string(forKey: tokenKey) {
+                KeychainHelper.save(legacyToken)
                 UserDefaults.standard.removeObject(forKey: tokenKey)
+                return legacyToken
+            }
+            return nil
+        }
+        set {
+            UserDefaults.standard.removeObject(forKey: tokenKey)
+            if let newValue, !newValue.isEmpty {
+                KeychainHelper.save(newValue)
+            } else {
+                KeychainHelper.delete()
             }
         }
     }
@@ -811,6 +964,7 @@ class LibraryManager: ObservableObject {
             } catch RepositoryError.unauthorized {
                 clearLocalSession()
             } catch {
+                books.removeAll { $0.id == book.id }
                 errorMessage = "Erro ao guardar livro no servidor: \(error.localizedDescription)"
             }
             pendingBookMutations = max(0, pendingBookMutations - 1)
@@ -819,6 +973,7 @@ class LibraryManager: ObservableObject {
     
     func updateStatus(for bookId: String, status: ReadingStatus) {
         if let index = books.firstIndex(where: { $0.id == bookId }) {
+            let previousStatus = books[index].status
             books[index].status = status
             pendingBookMutations += 1
             Task {
@@ -828,6 +983,9 @@ class LibraryManager: ObservableObject {
                 } catch RepositoryError.unauthorized {
                     clearLocalSession()
                 } catch {
+                    if let currentIndex = books.firstIndex(where: { $0.id == bookId }) {
+                        books[currentIndex].status = previousStatus
+                    }
                     errorMessage = "Erro ao atualizar estado no servidor: \(error.localizedDescription)"
                 }
                 pendingBookMutations = max(0, pendingBookMutations - 1)
@@ -836,7 +994,8 @@ class LibraryManager: ObservableObject {
     }
     
     func removeBook(bookId: String) {
-        books.removeAll { $0.id == bookId }
+        guard let originalIndex = books.firstIndex(where: { $0.id == bookId }) else { return }
+        let removedBook = books.remove(at: originalIndex)
         pendingBookMutations += 1
         Task {
             do {
@@ -845,13 +1004,17 @@ class LibraryManager: ObservableObject {
             } catch RepositoryError.unauthorized {
                 clearLocalSession()
             } catch {
+                if !books.contains(where: { $0.id == removedBook.id }) {
+                    books.insert(removedBook, at: min(originalIndex, books.count))
+                }
                 errorMessage = "Erro ao remover livro do servidor: \(error.localizedDescription)"
             }
             pendingBookMutations = max(0, pendingBookMutations - 1)
         }
     }
     
-    func addReview(bookId: String, bookTitle: String? = nil, content: String, rating: Int) {
+    @discardableResult
+    func addReview(bookId: String, bookTitle: String? = nil, content: String, rating: Int) async -> Bool {
         let authorName = currentUser?.name ?? "Utilizador"
         let newReview = Review(
             bookId: bookId,
@@ -863,19 +1026,27 @@ class LibraryManager: ObservableObject {
         reviews.insert(newReview, at: 0)
         userReviews.insert(newReview, at: 0)
         
-        if let index = books.firstIndex(where: { $0.id == bookId }) {
-            books[index].userRating = rating
+        let bookIndex = books.firstIndex(where: { $0.id == bookId })
+        let previousRating = bookIndex.map { books[$0].userRating } ?? nil
+        if let bookIndex {
+            books[bookIndex].userRating = rating
         }
         
-        Task {
-            do {
-                try await repository.saveReview(newReview)
-                errorMessage = nil
-            } catch RepositoryError.unauthorized {
-                clearLocalSession()
-            } catch {
-                errorMessage = "Erro ao guardar crítica no servidor: \(error.localizedDescription)"
+        do {
+            try await repository.saveReview(newReview)
+            errorMessage = nil
+            return true
+        } catch RepositoryError.unauthorized {
+            clearLocalSession()
+            return false
+        } catch {
+            reviews.removeAll { $0.id == newReview.id }
+            userReviews.removeAll { $0.id == newReview.id }
+            if let currentBookIndex = books.firstIndex(where: { $0.id == bookId }) {
+                books[currentBookIndex].userRating = previousRating
             }
+            errorMessage = "Erro ao guardar crítica no servidor: \(error.localizedDescription)"
+            return false
         }
     }
     
