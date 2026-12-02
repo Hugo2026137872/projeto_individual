@@ -202,6 +202,18 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(OpenLibraryService.normalizeISBN("0-201-61622-X"), "020161622X")
     }
 
+    func testBarcodeImageReaderExtractBestISBN() {
+        XCTAssertEqual(
+            BarcodeImageReader.extractBestISBN(from: ["12345", "978-0-13-235088-4"]),
+            "9780132350884"
+        )
+        XCTAssertEqual(
+            BarcodeImageReader.extractBestISBN(from: ["0-201-61622-X", "999"]),
+            "020161622X"
+        )
+        XCTAssertNil(BarcodeImageReader.extractBestISBN(from: ["   ", ""]))
+    }
+
     func testOnDeviceRecommendationAuthorDiversityAndRotation() {
         let owned = Book(
             id: "owned-1",

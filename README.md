@@ -22,6 +22,7 @@ projeto_individual/
 │   │   ├── SearchAndRecommendationsViews.swift # PesquisarView & RecomendacoesView
 │   │   ├── LibraryViews.swift                # BibliotecaView, BookDetailView, LibraryBookDetailView, WriteReviewView, ReviewCardView
 │   │   ├── ProfileViews.swift                # PerfilView, MyReviewsListView, MyLikesView, SettingsView, AIModelSettingsView, DataManagementView
+│   │   ├── BarcodeImageTabView.swift         # Vision-based barcode image picker tab (Photos & Files -> Search)
 │   │   ├── BarcodeScannerView.swift          # VisionKit DataScannerViewController (with Simulator fallback)
 │   │   └── Info.plist                        # ATS configuration for local HTTP server development
 │   └── projetoTests/
@@ -41,7 +42,7 @@ projeto_individual/
 - **Authentication & Multi-User Isolation:** Register and log in with email/password; Bearer tokens are stored securely in the iOS Keychain (`KeychainHelper`) and user profiles in `UserDefaults`.
 - **Home (`Início`):** Quick search shortcut, currently reading / featured books carousel, and navigation shortcuts.
 - **Search (`Pesquisar`):** Search Open Library by title or author with subject filters (`Todos`, `Ficção`, `Não-ficção`, `Fantasia`, `História`).
-- **ISBN & Barcode Scanner:** Add books manually by ISBN or scan EAN-13/EAN-8 barcodes using VisionKit (`DataScannerViewController` on physical devices, simulated scan button in the iOS Simulator).
+- **ISBN & Barcode Scanner:** Add books manually by ISBN, scan EAN-13/EAN-8 barcodes using VisionKit (`DataScannerViewController`), or use the **Código** tab (`BarcodeImageTabView`) to pick a barcode image from Photos/Files (ideal for the iOS Simulator on a VM) and jump directly to the book in Search.
 - **Library (`Biblioteca`):** Filter books by reading status (`Com interesse`, `A ler`, `Lido`, `Desisti de ler`), update status, and remove books.
 - **Reviews & Ratings:** Read community reviews across editions (matched by `bookId` or normalized title), and create, edit, or delete your own 1–5★ reviews.
 - **Recommendations (`Recomendações`):**
