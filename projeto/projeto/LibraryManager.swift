@@ -23,9 +23,11 @@ class LibraryManager: ObservableObject {
 
     @Published var homePath = NavigationPath()
     @Published var searchPath = NavigationPath()
+    @Published var scannerPath = NavigationPath()
     @Published var recommendationsPath = NavigationPath()
     @Published var libraryPath = NavigationPath()
     @Published var profilePath = NavigationPath()
+    @Published var pendingSearchQuery: String? = nil
 
     @Published var selectedTab: Int = 0 {
         didSet {
@@ -210,9 +212,18 @@ class LibraryManager: ObservableObject {
     func resetAllNavigation() {
         homePath = NavigationPath()
         searchPath = NavigationPath()
+        scannerPath = NavigationPath()
         recommendationsPath = NavigationPath()
         libraryPath = NavigationPath()
         profilePath = NavigationPath()
+    }
+
+    func openSearchForISBN(_ isbn: String, resolvedBook: Book? = nil) {
+        selectedTab = 1
+        pendingSearchQuery = isbn
+        if let resolvedBook {
+            searchPath.append(resolvedBook)
+        }
     }
 
     @discardableResult

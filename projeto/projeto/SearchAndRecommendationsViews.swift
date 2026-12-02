@@ -111,6 +111,13 @@ struct PesquisarView: View {
             .navigationDestination(for: Book.self) { livro in
                 BookDetailView(book: livro)
             }
+            .task(id: libraryManager.pendingSearchQuery) {
+                guard let query = libraryManager.pendingSearchQuery, !query.isEmpty else { return }
+                libraryManager.pendingSearchQuery = nil
+                textoPesquisa = query
+                filtroSelecionado = "Todos"
+                await realizarPesquisa()
+            }
         }
     }
 

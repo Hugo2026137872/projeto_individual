@@ -16,6 +16,10 @@ struct ContentView: View {
                         .tabItem { Label("Pesquisar", systemImage: "magnifyingglass") }
                         .tag(1)
 
+                    BarcodeImageTabView()
+                        .tabItem { Label("Código", systemImage: "barcode.viewfinder") }
+                        .tag(5)
+
                     RecomendacoesView()
                         .tabItem { Label("Recomendações", systemImage: "sparkles") }
                         .tag(2)

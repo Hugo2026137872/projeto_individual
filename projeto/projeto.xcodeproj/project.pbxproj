@@ -23,6 +23,7 @@
 		9ADFD61630B8B00100DC9540 /* SearchAndRecommendationsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */; };
 		9ADFD61830B8B00100DC9540 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61930B8B00100DC9540 /* LibraryViews.swift */; };
 		9ADFD61A30B8B00100DC9540 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */; };
+		9ADFD61C30B8B00100DC9540 /* BarcodeImageTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61D30B8B00100DC9540 /* BarcodeImageTabView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +64,7 @@
 		9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchAndRecommendationsViews.swift; sourceTree = "<group>"; };
 		9ADFD61930B8B00100DC9540 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
 		9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
+		9ADFD61D30B8B00100DC9540 /* BarcodeImageTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeImageTabView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -126,6 +128,7 @@
 				9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */,
 				9ADFD61930B8B00100DC9540 /* LibraryViews.swift */,
 				9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */,
+				9ADFD61D30B8B00100DC9540 /* BarcodeImageTabView.swift */,
 				9ADFD60930B8A5B000DC9540 /* Info.plist */,
 			);
 			path = projeto;
@@ -296,6 +299,7 @@
 				9ADFD61630B8B00100DC9540 /* SearchAndRecommendationsViews.swift in Sources */,
 				9ADFD61830B8B00100DC9540 /* LibraryViews.swift in Sources */,
 				9ADFD61A30B8B00100DC9540 /* ProfileViews.swift in Sources */,
+				9ADFD61C30B8B00100DC9540 /* BarcodeImageTabView.swift in Sources */,
 				9ADFD60230B8A4EA00DC9540 /* Models.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
