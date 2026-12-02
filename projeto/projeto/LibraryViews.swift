@@ -1,0 +1,975 @@
+import SwiftUI
+
+// MARK: - Aba 4: Biblioteca
+struct BibliotecaView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @State private var filtroSelecionado = "Todos"
+    @State private var mostrarScanner = false
+
+    let filtros = ["Todos", "Com interesse", "A ler", "Lido", "Desisti de ler"]
+
+    var livrosFiltrados: [Book] {
+        if filtroSelecionado == "Todos" {
+            return libraryManager.books
+        } else {
+            return libraryManager.books.filter { $0.status.rawValue == filtroSelecionado }
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $libraryManager.libraryPath) {
+            VStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(filtros, id: \.self) { filtro in
+                            Text(filtro)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(filtroSelecionado == filtro ? Color.green.opacity(0.8) : Color.gray.opacity(0.1))
+                                .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
+                                .cornerRadius(20)
+                                .onTapGesture {
+                                    filtroSelecionado = filtro
+                                }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+
+                if let errorMessage = libraryManager.errorMessage {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Button("Tentar") {
+                            Task { await libraryManager.loadInitialData() }
+                        }
+                        .font(.caption.bold())
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.12))
+                    .cornerRadius(10)
+                    .padding(.horizontal)
+                }
+
+                List {
+                    if libraryManager.isLoadingData && libraryManager.books.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView("A sincronizar biblioteca...")
+                            Spacer()
+                        }
+                        .listRowSeparator(.hidden)
+                    } else if livrosFiltrados.isEmpty {
+                        Text(filtroSelecionado == "Todos" ? "A tua biblioteca está vazia. Adiciona livros!" : "Nenhum livro com este estado.")
+                            .foregroundColor(.secondary)
+                            .padding()
+                            .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(livrosFiltrados) { livro in
+                            NavigationLink(value: livro) {
+                                HStack(spacing: 12) {
+                                    AsyncImage(url: livro.coverURL) { image in
+                                        image.resizable().scaledToFill()
+                                    } placeholder: {
+                                        Rectangle().fill(Color.gray.opacity(0.3))
+                                    }
+                                    .frame(width: 50, height: 75)
+                                    .cornerRadius(8)
+                                    .clipped()
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(livro.title)
+                                            .font(.headline)
+                                            .lineLimit(2)
+                                        Text(livro.authors.first ?? "Autor desconhecido")
+                                            .font(.subheadline)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
+
+                                    Spacer()
+
+                                    Text(livro.status.rawValue)
+                                        .font(.caption)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.green.opacity(0.1))
+                                        .foregroundColor(.green)
+                                        .cornerRadius(8)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .refreshable {
+                    await libraryManager.loadInitialData()
+                }
+            }
+            .navigationTitle("Biblioteca")
+            .navigationDestination(for: Book.self) { livro in
+                LibraryBookDetailView(book: livro)
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        mostrarScanner = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .sheet(isPresented: $mostrarScanner) {
+                ScanContainerView()
+            }
+            .task {
+                await libraryManager.refreshBooks()
+            }
+        }
+    }
+}
+
+// MARK: - Vista de Gestão do Livro na Biblioteca
+struct LibraryBookDetailView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @Environment(\.dismiss) var dismiss
+    var book: Book
+    @State private var editingReview: Review? = nil
+
+    var currentBook: Book {
+        libraryManager.books.first(where: { $0.id == book.id }) ?? book
+    }
+
+    private var bookReviews: [Review] {
+        libraryManager.reviewsFor(book: currentBook)
+    }
+
+    private var averageRating: Double? {
+        guard !bookReviews.isEmpty else { return nil }
+        let total = bookReviews.reduce(0) { $0 + $1.rating }
+        return Double(total) / Double(bookReviews.count)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 16) {
+                    AsyncImage(url: currentBook.coverURL) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Rectangle().fill(Color.gray.opacity(0.3))
+                    }
+                    .frame(width: 80, height: 120)
+                    .cornerRadius(8)
+                    .clipped()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(currentBook.title)
+                            .font(.title3)
+                            .bold()
+                        Text(currentBook.authors.joined(separator: ", "))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+
+                        HStack(spacing: 2) {
+                            if let averageRating {
+                                let filledStars = Int(averageRating.rounded())
+                                ForEach(1...5, id: \.self) { star in
+                                    Image(systemName: "star.fill")
+                                        .foregroundColor(star <= filledStars ? .yellow : .gray.opacity(0.4))
+                                        .font(.caption)
+                                }
+                                Text(String(format: "%.1f (%d)", averageRating, bookReviews.count))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .padding(.leading, 4)
+                            } else {
+                                ForEach(1...5, id: \.self) { _ in
+                                    Image(systemName: "star")
+                                        .foregroundColor(.gray.opacity(0.4))
+                                        .font(.caption)
+                                }
+                                Text("Sem avaliações")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .padding(.leading, 4)
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Estado de leitura")
+                        .font(.headline)
+
+                    VStack(spacing: 0) {
+                        ForEach(ReadingStatus.allCases, id: \.self) { status in
+                            Button(action: {
+                                libraryManager.updateStatus(for: currentBook.id, status: status)
+                            }) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: currentBook.status == status ? "largecircle.fill.circle" : "circle")
+                                        .foregroundColor(currentBook.status == status ? .green : .gray)
+
+                                    Image(systemName: iconForStatus(status))
+                                        .foregroundColor(.primary)
+                                        .frame(width: 20)
+
+                                    Text(status.rawValue)
+                                        .foregroundColor(.primary)
+
+                                    Spacer()
+                                }
+                                .padding()
+                                .background(currentBook.status == status ? Color.green.opacity(0.08) : Color.clear)
+                            }
+                            if status != ReadingStatus.allCases.last {
+                                Divider()
+                            }
+                        }
+                    }
+                    .background(Color(UIColor.secondarySystemBackground))
+                    .cornerRadius(12)
+                }
+
+                VStack(spacing: 0) {
+                    NavigationLink(destination: WriteReviewView(book: currentBook)) {
+                        HStack {
+                            Image(systemName: "star")
+                            Text("Avaliar e comentar")
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(.gray)
+                        }
+                        .padding()
+                        .foregroundColor(.primary)
+                    }
+
+                    Divider()
+
+                    Button(action: {
+                        libraryManager.removeBook(bookId: currentBook.id)
+                        dismiss()
+                    }) {
+                        HStack {
+                            Image(systemName: "trash")
+                            Text("Remover da biblioteca")
+                            Spacer()
+                        }
+                        .padding()
+                        .foregroundColor(.red)
+                    }
+                }
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(12)
+
+                let reviewsToShow = bookReviews
+                if !reviewsToShow.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Avaliações e críticas (\(reviewsToShow.count))")
+                            .font(.headline)
+                            .padding(.top, 8)
+
+                        ForEach(reviewsToShow) { review in
+                            ReviewCardView(
+                                review: review,
+                                onEdit: { editingReview = review },
+                                onDelete: {
+                                    Task { await libraryManager.deleteReview(review) }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: book.id) {
+            await libraryManager.refreshBookDetails(book: currentBook)
+        }
+        .sheet(item: $editingReview) { review in
+            NavigationStack {
+                WriteReviewView(book: currentBook, existingReview: review)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("Cancelar") { editingReview = nil }
+                        }
+                    }
+            }
+        }
+    }
+
+    func iconForStatus(_ status: ReadingStatus) -> String {
+        switch status {
+        case .interested: return "heart"
+        case .reading: return "book"
+        case .read: return "checkmark.circle"
+        case .dropped: return "xmark.circle"
+        }
+    }
+}
+
+// MARK: - Vistas Auxiliares (Scanner e Detalhes)
+struct ScanContainerView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @Environment(\.dismiss) var dismiss
+    @State private var isShowingScanner = false
+    @State private var scannedISBN: String?
+    @State private var manualISBN: String = ""
+    @State private var isFetching = false
+    @State private var foundBook: Book?
+    @State private var searchError: String? = nil
+
+    private let openLibraryService = OpenLibraryService()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                if let book = foundBook {
+                    BookDetailView(book: book, onCloseParent: { dismiss() })
+
+                    Button("Pesquisar outro livro") {
+                        foundBook = nil
+                        manualISBN = ""
+                        scannedISBN = nil
+                        searchError = nil
+                    }
+                    .padding(.top)
+                } else {
+                    Image(systemName: "text.book.closed")
+                        .font(.system(size: 80))
+                        .foregroundColor(.blue)
+                        .padding(.bottom, 10)
+
+                    VStack(spacing: 12) {
+                        Text("Insira o ISBN manualmente:")
+                            .font(.headline)
+
+                        TextField("Ex: 9780132350884", text: $manualISBN)
+                            .textFieldStyle(.roundedBorder)
+                            .keyboardType(.numbersAndPunctuation)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal)
+
+                        Button("Pesquisar") {
+                            let cleanISBN = OpenLibraryService.normalizeISBN(manualISBN)
+                            if !cleanISBN.isEmpty {
+                                Task { await fetchBookData(isbn: cleanISBN) }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(OpenLibraryService.normalizeISBN(manualISBN).isEmpty || isFetching)
+
+                        if let searchError {
+                            Text(searchError)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        }
+                    }
+                    .padding()
+                    .background(Color(UIColor.secondarySystemBackground))
+                    .cornerRadius(12)
+                    .padding(.horizontal)
+
+                    Text("OU")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 8)
+
+                    Button(action: {
+                        isShowingScanner = true
+                    }) {
+                        Label("Abrir Câmara", systemImage: "barcode.viewfinder")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Spacer()
+            }
+            .navigationTitle("Adicionar Livro")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Fechar") {
+                        dismiss()
+                    }
+                }
+            }
+            .sheet(isPresented: $isShowingScanner) {
+                BarcodeScannerView(scannedISBN: $scannedISBN)
+            }
+            .onChange(of: scannedISBN) { isbn in
+                if let isbn = isbn {
+                    manualISBN = isbn
+                    Task { await fetchBookData(isbn: isbn) }
+                }
+            }
+            .overlay {
+                if isFetching {
+                    ProgressView("A pesquisar na Open Library...")
+                        .padding()
+                        .background(Color(UIColor.systemBackground).opacity(0.9))
+                        .cornerRadius(10)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func fetchBookData(isbn: String) async {
+        isFetching = true
+        searchError = nil
+        do {
+            let book = try await openLibraryService.fetchBookBy(isbn: isbn)
+            if let book {
+                foundBook = book
+            } else {
+                searchError = "Nenhum livro encontrado para o ISBN \(isbn)."
+            }
+        } catch {
+            searchError = "Erro ao pesquisar ISBN: \(error.localizedDescription)"
+        }
+        isFetching = false
+    }
+}
+
+struct BookDetailView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    var book: Book
+    var onCloseParent: (() -> Void)? = nil
+
+    @State private var mostrarSucesso = false
+    @State private var isLoadingReviews = false
+    @State private var isAddingBook = false
+    @State private var addBookError: String? = nil
+    @State private var editingReview: Review? = nil
+    @Environment(\.dismiss) var dismiss
+
+    var livroJaAdicionado: Bool {
+        libraryManager.books.contains(where: { $0.id == book.id })
+    }
+
+    private var bookReviews: [Review] {
+        libraryManager.reviewsFor(book: book)
+    }
+
+    private var averageRating: Double? {
+        guard !bookReviews.isEmpty else { return nil }
+        let total = bookReviews.reduce(0) { $0 + $1.rating }
+        return Double(total) / Double(bookReviews.count)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                AsyncImage(url: book.coverURL) { image in
+                    image.resizable().scaledToFit()
+                } placeholder: {
+                    Rectangle().fill(Color.gray.opacity(0.3))
+                }
+                .frame(height: 250)
+                .cornerRadius(12)
+                .shadow(radius: 5)
+
+                Text(book.title)
+                    .font(.title2)
+                    .bold()
+                    .multilineTextAlignment(.center)
+
+                Text(book.authors.joined(separator: ", "))
+                    .font(.title3)
+                    .foregroundColor(.secondary)
+
+                HStack(spacing: 4) {
+                    if let averageRating {
+                        let filledStars = Int(averageRating.rounded())
+                        ForEach(1...5, id: \.self) { star in
+                            Image(systemName: "star.fill")
+                                .foregroundColor(star <= filledStars ? .yellow : .gray.opacity(0.4))
+                        }
+                        Text(String(format: "%.1f (%d)", averageRating, bookReviews.count))
+                            .foregroundColor(.secondary)
+                            .font(.subheadline)
+                    } else {
+                        ForEach(1...5, id: \.self) { _ in
+                            Image(systemName: "star")
+                                .foregroundColor(.gray.opacity(0.5))
+                        }
+                        Text("Sem avaliações")
+                            .foregroundColor(.secondary)
+                            .font(.subheadline)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Detalhes do livro")
+                        .font(.headline)
+                    if !book.isbn.isEmpty {
+                        Text("ISBN: \(book.isbn)")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    Text("Dados obtidos através da Open Library. Adiciona este livro à tua biblioteca para acompanhar o progresso de leitura.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Avaliações e críticas (\(bookReviews.count))")
+                            .font(.headline)
+                        Spacer()
+                        NavigationLink(destination: WriteReviewView(book: book)) {
+                            Text("Escrever crítica")
+                                .font(.subheadline)
+                                .foregroundColor(.green)
+                        }
+                    }
+
+                    if isLoadingReviews && bookReviews.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView("A carregar críticas...")
+                            Spacer()
+                        }
+                        .padding(.vertical, 8)
+                    } else if bookReviews.isEmpty {
+                        Text("Ainda não existem críticas para este livro. Sê o primeiro a avaliar!")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(bookReviews) { review in
+                            ReviewCardView(
+                                review: review,
+                                onEdit: { editingReview = review },
+                                onDelete: {
+                                    Task { await libraryManager.deleteReview(review) }
+                                }
+                            )
+                        }
+                    }
+                }
+                .padding(.top, 8)
+
+                Spacer(minLength: 30)
+
+                if let addBookError {
+                    Text(addBookError)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                if livroJaAdicionado {
+                    Button(action: {}) {
+                        Label("Já está na tua biblioteca", systemImage: "checkmark")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.gray)
+                    .disabled(true)
+                } else {
+                    Button(action: {
+                        Task { await addBookToLibrary() }
+                    }) {
+                        HStack {
+                            if isAddingBook {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text("Adicionar à biblioteca")
+                                    .font(.headline)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(UIColor.darkGray))
+                    .disabled(isAddingBook)
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Detalhes")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: book.id) {
+            await loadBookReviews()
+        }
+        .fullScreenCover(isPresented: $mostrarSucesso) {
+            EcraSucessoView(tituloLivro: book.title, onGoToLibrary: onCloseParent)
+        }
+        .sheet(item: $editingReview) { review in
+            NavigationStack {
+                WriteReviewView(book: book, existingReview: review)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("Cancelar") { editingReview = nil }
+                        }
+                    }
+            }
+        }
+    }
+
+    @MainActor
+    private func addBookToLibrary() async {
+        isAddingBook = true
+        addBookError = nil
+        let added = await libraryManager.addBook(book)
+        isAddingBook = false
+        if added {
+            mostrarSucesso = true
+        } else {
+            addBookError = libraryManager.errorMessage ?? "Não foi possível adicionar o livro."
+        }
+    }
+
+    @MainActor
+    private func loadBookReviews() async {
+        isLoadingReviews = true
+        _ = await libraryManager.fetchReviewsForBook(book)
+        isLoadingReviews = false
+    }
+}
+
+// MARK: - Vista de Sucesso
+struct EcraSucessoView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    var tituloLivro: String
+    var onGoToLibrary: (() -> Void)? = nil
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+
+            ZStack {
+                Circle()
+                    .fill(Color.green.opacity(0.1))
+                    .frame(width: 120, height: 120)
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 50))
+                    .foregroundColor(Color(UIColor.darkGray))
+
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundColor(.green)
+                    .offset(x: 30, y: 30)
+            }
+
+            Text("Livro adicionado à tua biblioteca!")
+                .font(.title2)
+                .bold()
+                .multilineTextAlignment(.center)
+
+            Text("O '\(tituloLivro)' foi adicionado à tua biblioteca.")
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+
+            Spacer()
+
+            VStack(spacing: 12) {
+                Button(action: {
+                    libraryManager.selectedTab = 3
+                    dismiss()
+                    onGoToLibrary?()
+                }) {
+                    Text("Ver na biblioteca")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(UIColor.darkGray))
+
+                Button(action: {
+                    dismiss()
+                }) {
+                    Text("Continuar a explorar")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                }
+                .buttonStyle(.bordered)
+                .foregroundColor(Color(UIColor.darkGray))
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 20)
+        }
+    }
+}
+
+// MARK: - Vista de Escrever / Editar Avaliação e Crítica
+struct WriteReviewView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @Environment(\.dismiss) var dismiss
+    var book: Book
+    var existingReview: Review?
+
+    @State private var rating: Int
+    @State private var comment: String
+    @State private var isSubmitting = false
+    @State private var submitError: String? = nil
+    private let maxCharacters = 500
+
+    init(book: Book, existingReview: Review? = nil) {
+        self.book = book
+        self.existingReview = existingReview
+        _rating = State(initialValue: existingReview?.rating ?? 4)
+        _comment = State(initialValue: existingReview?.content ?? "")
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 16) {
+                    AsyncImage(url: book.coverURL) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Rectangle().fill(Color.gray.opacity(0.3))
+                    }
+                    .frame(width: 70, height: 105)
+                    .cornerRadius(8)
+                    .clipped()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(book.title)
+                            .font(.headline)
+                        Text(book.authors.joined(separator: ", "))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Avaliação")
+                        .font(.headline)
+
+                    HStack(spacing: 12) {
+                        ForEach(1...5, id: \.self) { star in
+                            Image(systemName: star <= rating ? "star.fill" : "star")
+                                .font(.title)
+                                .foregroundColor(star <= rating ? .yellow : .gray.opacity(0.4))
+                                .onTapGesture {
+                                    rating = star
+                                }
+                        }
+
+                        Text("\(rating)/5")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .padding(.leading, 8)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Comentário")
+                        .font(.headline)
+
+                    ZStack(alignment: .topLeading) {
+                        if comment.isEmpty {
+                            Text("Escreve a tua opinião sobre o livro...")
+                                .foregroundColor(.gray.opacity(0.6))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 14)
+                        }
+
+                        TextEditor(text: $comment)
+                            .frame(minHeight: 140)
+                            .padding(8)
+                            .scrollContentBackground(.hidden)
+                            .onChange(of: comment) { newValue in
+                                if newValue.count > maxCharacters {
+                                    comment = String(newValue.prefix(maxCharacters))
+                                }
+                            }
+                    }
+                    .background(Color(UIColor.secondarySystemBackground))
+                    .cornerRadius(12)
+
+                    HStack {
+                        Spacer()
+                        Text("\(comment.count)/\(maxCharacters)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                if let submitError {
+                    Text(submitError)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                }
+
+                Button(action: {
+                    Task { await submitReview() }
+                }) {
+                    HStack {
+                        if isSubmitting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Text(existingReview == nil ? "Publicar" : "Guardar")
+                                .font(.headline)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(UIColor.darkGray))
+                .disabled(isSubmitting || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding()
+        }
+        .navigationTitle(existingReview == nil ? "Avaliar" : "Editar avaliação")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @MainActor
+    private func submitReview() async {
+        isSubmitting = true
+        submitError = nil
+        let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let success: Bool
+        if let existingReview {
+            success = await libraryManager.updateReview(existingReview, content: trimmed, rating: rating)
+        } else {
+            success = await libraryManager.addReview(
+                bookId: book.id,
+                bookTitle: book.title,
+                content: trimmed,
+                rating: rating
+            )
+        }
+        isSubmitting = false
+        if success {
+            dismiss()
+        } else {
+            submitError = libraryManager.errorMessage ?? "Erro ao publicar avaliação."
+        }
+    }
+}
+
+// MARK: - Componente Visual de uma Crítica
+struct ReviewCardView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    let review: Review
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+    @State private var showDeleteConfirmation = false
+
+    private var isCurrentUserReview: Bool {
+        if let isMine = review.isMine {
+            return isMine
+        }
+        guard let currentName = libraryManager.currentUser?.name
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !currentName.isEmpty else {
+            return false
+        }
+
+        return review.username.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare(currentName) == .orderedSame
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.circle.fill")
+                    .font(.title2)
+                    .foregroundColor(.gray)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(review.username)
+                            .font(.subheadline)
+                            .bold()
+
+                        if isCurrentUserReview {
+                            Text("A tua avaliação")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(.green)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.green.opacity(0.12))
+                                .clipShape(Capsule())
+                        }
+                    }
+
+                    HStack(spacing: 2) {
+                        ForEach(1...5, id: \.self) { star in
+                            Image(systemName: "star.fill")
+                                .font(.caption2)
+                                .foregroundColor(star <= review.rating ? .yellow : .gray.opacity(0.3))
+                        }
+                        Text("• \(review.date, style: .relative)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .padding(.leading, 4)
+                    }
+                }
+                Spacer()
+
+                if isCurrentUserReview && (onEdit != nil || onDelete != nil) {
+                    Menu {
+                        if let onEdit {
+                            Button {
+                                onEdit()
+                            } label: {
+                                Label("Editar", systemImage: "pencil")
+                            }
+                        }
+                        if onDelete != nil {
+                            Button(role: .destructive) {
+                                showDeleteConfirmation = true
+                            } label: {
+                                Label("Apagar", systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.body)
+                            .foregroundColor(.secondary)
+                            .padding(4)
+                    }
+                }
+            }
+
+            Text(review.content)
+                .font(.subheadline)
+                .foregroundColor(.primary)
+        }
+        .padding()
+        .background(
+            isCurrentUserReview
+                ? Color.green.opacity(0.08)
+                : Color(UIColor.secondarySystemBackground)
+        )
+        .cornerRadius(12)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(
+                    isCurrentUserReview ? Color.green.opacity(0.45) : .clear,
+                    lineWidth: 1.5
+                )
+        }
+        .alert("Apagar avaliação?", isPresented: $showDeleteConfirmation) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Apagar", role: .destructive) {
+                onDelete?()
+            }
+        } message: {
+            Text("Esta avaliação será removida permanentemente.")
+        }
+    }
+}
