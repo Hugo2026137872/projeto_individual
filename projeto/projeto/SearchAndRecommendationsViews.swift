@@ -94,15 +94,16 @@ struct PesquisarView: View {
                     }
 
                     if let searchInfoNotice {
+                        let isNotFoundNotice = resultados.isEmpty
                         HStack(spacing: 10) {
-                            Image(systemName: "globe")
-                                .foregroundColor(.green)
+                            Image(systemName: isNotFoundNotice ? "exclamationmark.triangle.fill" : "globe")
+                                .foregroundColor(isNotFoundNotice ? .orange : .green)
                             Text(searchInfoNotice)
                                 .font(.caption)
                                 .foregroundColor(.primary)
                         }
                         .padding(10)
-                        .background(Color.green.opacity(0.1))
+                        .background((isNotFoundNotice ? Color.orange : Color.green).opacity(0.12))
                         .cornerRadius(10)
                         .listRowSeparator(.hidden)
                     }
@@ -113,7 +114,7 @@ struct PesquisarView: View {
                                 Text("Escreva algo para pesquisar na Open Library.")
                                     .foregroundColor(.secondary)
                             } else if OpenLibraryService.isISBNQuery(textoPesquisa) {
-                                Text("Este ISBN não está indexado na Open Library. Pesquisa pelo título original ou autor (ou ativa a IA Gemini no Perfil para tentar encontrar versões noutros idiomas automaticamente).")
+                                Text("Este ISBN não está indexado na Open Library. Pesquisa pelo título ou autor.")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             } else {

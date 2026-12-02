@@ -167,48 +167,12 @@ class OpenLibraryService {
         return await resolveAlternativeEditions(forISBN: cleanISBN)
     }
 
-    static func parseISBNMetadataJSON(from rawText: String) -> (originalTitle: String, localTitle: String, author: String)? {
-        let clean = rawText
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let jsonString: String
-        if let start = clean.firstIndex(of: "{"),
-           let end = clean.lastIndex(of: "}"),
-           start <= end {
-            jsonString = String(clean[start...end])
-        } else {
-            jsonString = clean
-        }
-
-        guard let data = jsonString.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
-            return nil
-        }
-
-        let originalTitle = (dict["originalTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let localTitle = (dict["localTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let author = (dict["author"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !originalTitle.isEmpty || !localTitle.isEmpty else {
-            return nil
-        }
-        return (originalTitle, localTitle, author)
-    }
-
     private func resolveAlternativeEditions(forISBN cleanISBN: String) async -> BookSearchResult {
-        var metadata: (originalTitle: String, localTitle: String, author: String)? = nil
-
-        if GeminiConfig.hasAPIKey {
-            metadata = await resolveISBNMetadataWithGemini(isbn: cleanISBN)
-        }
-        if metadata == nil {
-            metadata = await resolveISBNMetadataWithWikidata(isbn: cleanISBN)
-        }
-
-        guard let metadata else {
-            return BookSearchResult(books: [], infoNotice: nil)
+        guard let metadata = await resolveISBNMetadataWithWikidata(isbn: cleanISBN) else {
+            return BookSearchResult(
+                books: [],
+                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Wikidata. Pesquisa pelo título ou autor do livro."
+            )
         }
 
         let primaryTitle = !metadata.originalTitle.isEmpty ? metadata.originalTitle : metadata.localTitle
@@ -230,50 +194,10 @@ class OpenLibraryService {
             }
         }
 
-        return BookSearchResult(books: [], infoNotice: nil)
-    }
-
-    private func resolveISBNMetadataWithGemini(isbn: String) async -> (originalTitle: String, localTitle: String, author: String)? {
-        let model = GeminiConfig.modelName
-        let encodedModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? GeminiConfig.defaultModelName
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
-            return nil
-        }
-
-        let prompt = """
-        Identify the book with ISBN \(isbn).
-        If you are confident about this ISBN, reply ONLY with valid JSON:
-        {"originalTitle": "original title (prefer English or original publication language)", "localTitle": "local/Portuguese title if applicable", "author": "primary author name"}
-        If you do not know this ISBN with confidence, reply with:
-        {"originalTitle": "", "localTitle": "", "author": ""}
-        """
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(GeminiConfig.apiKey, forHTTPHeaderField: "x-goog-api-key")
-
-        let payload: [String: Any] = [
-            "contents": [["parts": [["text": prompt]]]],
-            "generationConfig": ["responseMimeType": "application/json", "temperature": 0.1]
-        ]
-
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
-        request.httpBody = body
-
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let httpResponse = response as? HTTPURLResponse,
-              (200..<300).contains(httpResponse.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = json["candidates"] as? [[String: Any]],
-              let content = candidates.first?["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]],
-              let text = parts.first?["text"] as? String else {
-            return nil
-        }
-
-        return Self.parseISBNMetadataJSON(from: text)
+        return BookSearchResult(
+            books: [],
+            infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Wikidata. Pesquisa pelo título ou autor do livro."
+        )
     }
 
     private func resolveISBNMetadataWithWikidata(isbn: String) async -> (originalTitle: String, localTitle: String, author: String)? {

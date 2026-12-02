@@ -224,29 +224,6 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
     }
 
-    func testParseISBNMetadataJSON() {
-        let plain = """
-        {"originalTitle": "Clean Code", "localTitle": "Código Limpo", "author": "Robert C. Martin"}
-        """
-        let parsedPlain = OpenLibraryService.parseISBNMetadataJSON(from: plain)
-        XCTAssertEqual(parsedPlain?.originalTitle, "Clean Code")
-        XCTAssertEqual(parsedPlain?.localTitle, "Código Limpo")
-        XCTAssertEqual(parsedPlain?.author, "Robert C. Martin")
-
-        let fenced = """
-        ```json
-        {"originalTitle": "1984", "localTitle": "1984", "author": "George Orwell"}
-        ```
-        """
-        let parsedFenced = OpenLibraryService.parseISBNMetadataJSON(from: fenced)
-        XCTAssertEqual(parsedFenced?.originalTitle, "1984")
-
-        let unknown = """
-        {"originalTitle": "", "localTitle": "", "author": ""}
-        """
-        XCTAssertNil(OpenLibraryService.parseISBNMetadataJSON(from: unknown))
-    }
-
     func testBarcodeImageReaderExtractBestISBN() {
         XCTAssertEqual(
             BarcodeImageReader.extractBestISBN(from: ["12345", "978-0-13-235088-4"]),
