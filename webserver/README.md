@@ -39,8 +39,8 @@ npm test
 ## API Endpoints
 
 ### Auth
-- `POST /api/auth/register` — Register user (`{ name, email, password }`) and return `{ token, user }`
-- `POST /api/auth/login` — Login (`{ email, password }`) and return `{ token, user }`
+- `POST /api/auth/register` — Register user (`{ name, email, password }`, password min 6 chars) and return `{ token, user }` (30-day session)
+- `POST /api/auth/login` — Login (`{ email, password }`) and return `{ token, user }` (30-day session)
 - `POST /api/auth/logout` — Revoke current Bearer token
 - `GET /api/auth/me` — Fetch the authenticated user (`Authorization: Bearer <token>`)
 
@@ -51,8 +51,10 @@ npm test
 - `POST /api/books` — Add a book (`Book` JSON) to the user's library
 - `PATCH /api/books/:bookId` — Update `status` and/or `userRating`
 - `DELETE /api/books/:bookId` — Remove a book from the user's library
-- `GET /api/reviews` — List reviews (optional `?bookId=...`, `?username=...`, or `?mine=true`)
+- `GET /api/reviews` — List sanitized reviews with `isMine` (optional `?bookId=...`, `?title=...`, `?username=...`, or `?mine=true`)
 - `POST /api/reviews` — Create a review as the authenticated user and update the book's `userRating`
+- `PATCH /api/reviews/:reviewId` — Edit your own review (`content`, `rating`) and sync the book's `userRating`
+- `DELETE /api/reviews/:reviewId` — Delete your own review and sync the book's `userRating`
 
 ## iOS App Note (HTTP / App Transport Security)
 
