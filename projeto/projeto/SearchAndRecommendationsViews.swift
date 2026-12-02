@@ -1,0 +1,316 @@
+import SwiftUI
+
+// MARK: - Aba 2: Pesquisar
+struct PesquisarView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @State private var textoPesquisa = ""
+    @State private var filtroSelecionado = "Todos"
+    @State private var resultados: [Book] = []
+    @State private var isSearching = false
+    @State private var searchError: String? = nil
+
+    let filtros = ["Todos", "Ficção", "Não-ficção", "Fantasia", "História"]
+    private let filtroSubjects: [String: String] = [
+        "Ficção": "fiction",
+        "Não-ficção": "nonfiction",
+        "Fantasia": "fantasy",
+        "História": "history"
+    ]
+    private let apiService = OpenLibraryService()
+
+    var body: some View {
+        NavigationStack(path: $libraryManager.searchPath) {
+            VStack(spacing: 0) {
+                VStack {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundColor(.gray)
+
+                        TextField("Título, autor...", text: $textoPesquisa)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit {
+                                Task { await realizarPesquisa() }
+                            }
+
+                        if isSearching {
+                            ProgressView()
+                                .padding(.horizontal, 8)
+                        } else if !textoPesquisa.isEmpty {
+                            Button {
+                                textoPesquisa = ""
+                                resultados = []
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundColor(.gray)
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(Color.gray.opacity(0.1))
+                    .cornerRadius(12)
+                    .padding(.horizontal)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(filtros, id: \.self) { filtro in
+                                Text(filtro)
+                                    .font(.subheadline)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(filtroSelecionado == filtro ? Color(UIColor.darkGray) : Color.gray.opacity(0.1))
+                                    .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
+                                    .cornerRadius(20)
+                                    .onTapGesture {
+                                        filtroSelecionado = filtro
+                                        if !textoPesquisa.isEmpty {
+                                            Task { await realizarPesquisa() }
+                                        }
+                                    }
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .padding(.vertical, 12)
+                }
+
+                List {
+                    if let searchError {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                            Text(searchError)
+                                .font(.caption)
+                            Spacer()
+                            Button("Tentar") {
+                                Task { await realizarPesquisa() }
+                            }
+                            .font(.caption.bold())
+                        }
+                        .padding(10)
+                        .background(Color.orange.opacity(0.12))
+                        .cornerRadius(10)
+                        .listRowSeparator(.hidden)
+                    }
+
+                    Section(header: Text("Resultados").font(.headline).foregroundColor(.primary).textCase(nil)) {
+                        if resultados.isEmpty && !isSearching {
+                            Text(textoPesquisa.isEmpty ? "Escreva algo para pesquisar na Open Library." : "Nenhum livro encontrado.")
+                                .foregroundColor(.secondary)
+                        } else {
+                            ForEach(resultados) { livro in
+                                NavigationLink(value: livro) {
+                                    PesquisaRow(livro: livro)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .navigationTitle("Pesquisar livros")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Book.self) { livro in
+                BookDetailView(book: livro)
+            }
+        }
+    }
+
+    @MainActor
+    func realizarPesquisa() async {
+        let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSearching = true
+        searchError = nil
+
+        var queryFinal = trimmed
+        if let subject = filtroSubjects[filtroSelecionado] {
+            queryFinal += " subject:\(subject)"
+        }
+
+        do {
+            resultados = try await apiService.searchBooks(query: queryFinal)
+        } catch {
+            print("Erro ao pesquisar: \(error)")
+            searchError = "Erro ao pesquisar na Open Library: \(error.localizedDescription)"
+            resultados = []
+        }
+
+        isSearching = false
+    }
+}
+
+struct PesquisaRow: View {
+    let livro: Book
+
+    var body: some View {
+        HStack(spacing: 16) {
+            AsyncImage(url: livro.coverURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Rectangle().fill(Color.gray.opacity(0.3))
+            }
+            .frame(width: 60, height: 90)
+            .cornerRadius(8)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(livro.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(livro.authors.first ?? "Autor Desconhecido")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Aba 3: Recomendações
+struct RecomendacoesView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @State private var recomendacoes: [RecommendedBook] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String? = nil
+    @State private var fallbackNotice: String? = nil
+    @State private var engineLabel: String = GeminiConfig.hasAPIKey
+        ? "Gemini (\(GeminiConfig.modelName))"
+        : "Filtragem Colaborativa + Géneros"
+    @State private var lastLibrarySignature: String = ""
+
+    private let recommendationService = OnDeviceRecommendationService()
+
+    private var librarySignature: String {
+        let booksSig = libraryManager.books
+            .map { "\($0.id):\($0.status.rawValue):\($0.userRating ?? 0)" }
+            .sorted()
+            .joined(separator: "|")
+        return "\(booksSig)#reviews:\(libraryManager.reviews.count)#gemini:\(GeminiConfig.hasAPIKey):\(GeminiConfig.modelName)"
+    }
+
+    var body: some View {
+        NavigationStack(path: $libraryManager.recommendationsPath) {
+            List {
+                if let fallbackNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundColor(.orange)
+                        Text(fallbackNotice)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .listRowSeparator(.hidden)
+                }
+
+                Section(header: Text("Sugestões via \(engineLabel)").textCase(nil)) {
+                    if isLoading {
+                        HStack {
+                            Spacer()
+                            ProgressView(GeminiConfig.hasAPIKey
+                                         ? "A gerar recomendações com Gemini..."
+                                         : "A analisar os teus gostos...")
+                                .padding()
+                            Spacer()
+                        }
+                    } else if let errorMessage {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Não foi possível obter recomendações", systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline.bold())
+                                .foregroundColor(.orange)
+                            Text(errorMessage)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Button("Tentar novamente") {
+                                Task { await carregarRecomendacoes(rotateCurrent: false) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 6)
+                    } else if recomendacoes.isEmpty {
+                        Text("Adiciona alguns livros à tua biblioteca e clica em atualizar para receberes sugestões personalizadas.")
+                            .foregroundColor(.secondary)
+                            .padding(.vertical, 8)
+                    } else {
+                        ForEach(recomendacoes) { item in
+                            NavigationLink(value: item.book) {
+                                HStack(alignment: .top, spacing: 12) {
+                                    AsyncImage(url: item.book.coverURL) { image in
+                                        image.resizable().scaledToFill()
+                                    } placeholder: {
+                                        Rectangle().fill(Color.gray.opacity(0.3))
+                                    }
+                                    .frame(width: 55, height: 85)
+                                    .cornerRadius(8)
+                                    .clipped()
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.book.title)
+                                            .font(.headline)
+                                            .lineLimit(2)
+
+                                        Text(item.book.authors.joined(separator: ", "))
+                                            .font(.subheadline)
+                                            .foregroundColor(.secondary)
+
+                                        Text("✨ \(item.reason)")
+                                            .font(.caption)
+                                            .foregroundColor(.green)
+                                            .padding(.top, 2)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Recomendações")
+            .navigationDestination(for: Book.self) { book in
+                BookDetailView(book: book)
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: {
+                        Task { await carregarRecomendacoes(rotateCurrent: true) }
+                    }) {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isLoading)
+                }
+            }
+            .task(id: librarySignature) {
+                if recomendacoes.isEmpty || lastLibrarySignature != librarySignature {
+                    await carregarRecomendacoes(rotateCurrent: false)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func carregarRecomendacoes(rotateCurrent: Bool) async {
+        isLoading = true
+        errorMessage = nil
+        let excluding = rotateCurrent ? Set(recomendacoes.map { $0.book.id }) : Set<String>()
+        let excludingTitles = rotateCurrent ? recomendacoes.map { $0.book.title } : []
+        do {
+            let result = try await recommendationService.getRecommendations(
+                for: libraryManager.books,
+                userReviews: libraryManager.userReviews,
+                allReviews: libraryManager.reviews,
+                currentUsername: libraryManager.currentUser?.name,
+                excludingIDs: excluding,
+                excludingTitles: excludingTitles
+            )
+            recomendacoes = result.books
+            engineLabel = result.engineLabel
+            fallbackNotice = result.fallbackNotice
+            lastLibrarySignature = librarySignature
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+}
