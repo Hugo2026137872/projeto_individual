@@ -200,6 +200,28 @@ final class projetoTests: XCTestCase {
     func testNormalizeISBN() {
         XCTAssertEqual(OpenLibraryService.normalizeISBN(" 978-0-13-235088-4 "), "9780132350884")
         XCTAssertEqual(OpenLibraryService.normalizeISBN("0-201-61622-X"), "020161622X")
+        XCTAssertTrue(OpenLibraryService.isISBNQuery("978-989-582-140-2"))
+        XCTAssertTrue(OpenLibraryService.isISBNQuery("020161622X"))
+        XCTAssertFalse(OpenLibraryService.isISBNQuery("Clean Code"))
+    }
+
+    func testOpenLibraryEditionParsing() {
+        let json = """
+        {
+          "title": "Livro Exemplo",
+          "by_statement": "Autor Teste",
+          "authors": [{"key": "/authors/OL123A"}],
+          "covers": [123456]
+        }
+        """.data(using: .utf8)!
+
+        let parsed = OpenLibraryService.parseEditionJSON(from: json, isbn: "9789895821402")
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.book.id, "9789895821402")
+        XCTAssertEqual(parsed?.book.title, "Livro Exemplo")
+        XCTAssertEqual(parsed?.authors, ["Autor Teste"])
+        XCTAssertEqual(parsed?.authorKeys, ["/authors/OL123A"])
+        XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
     }
 
     func testBarcodeImageReaderExtractBestISBN() {

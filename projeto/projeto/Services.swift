@@ -8,22 +8,31 @@ class OpenLibraryService {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func isISBNQuery(_ raw: String) -> Bool {
+        let clean = normalizeISBN(raw).uppercased()
+        if clean.count == 13 && clean.allSatisfy(\.isNumber) {
+            return true
+        }
+        if clean.count == 10 {
+            let prefix = clean.prefix(9)
+            let last = clean.last!
+            return prefix.allSatisfy(\.isNumber) && (last.isNumber || last == "X")
+        }
+        return false
+    }
+
     func fetchBookBy(isbn: String) async throws -> Book? {
         let cleanISBN = Self.normalizeISBN(isbn)
         guard !cleanISBN.isEmpty else { return nil }
 
+        // 1. Open Library bibkeys endpoint
         let urlString = "https://openlibrary.org/api/books?bibkeys=ISBN:\(cleanISBN)&format=json&jscmd=data"
-        guard let url = URL(string: urlString) else { return nil }
-
-        let (data, response) = try await URLSession.shared.data(from: url)
-        if let httpResponse = response as? HTTPURLResponse,
-           !(200..<300).contains(httpResponse.statusCode) {
-            throw URLError(.badServerResponse)
-        }
-
-        if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+        if let url = URL(string: urlString),
+           let (data, response) = try? await URLSession.shared.data(from: url),
+           let httpResponse = response as? HTTPURLResponse,
+           (200..<300).contains(httpResponse.statusCode),
+           let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
            let bookData = json["ISBN:\(cleanISBN)"] as? [String: Any] {
-
             let title = bookData["title"] as? String ?? "Título Desconhecido"
             var authorsList: [String] = []
             if let authorsMap = bookData["authors"] as? [[String: Any]] {
@@ -38,12 +47,93 @@ class OpenLibraryService {
 
             return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL)
         }
+
+        // 2. Open Library direct Edition endpoint (/isbn/{isbn}.json)
+        if let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+           let editionURL = URL(string: "https://openlibrary.org/isbn/\(encodedISBN).json"),
+           let (data, response) = try? await URLSession.shared.data(from: editionURL),
+           let httpResponse = response as? HTTPURLResponse,
+           (200..<300).contains(httpResponse.statusCode),
+           let parsed = Self.parseEditionJSON(from: data, isbn: cleanISBN) {
+            var resolvedAuthors = parsed.authors
+            if resolvedAuthors.isEmpty, !parsed.authorKeys.isEmpty {
+                resolvedAuthors = await fetchAuthorNames(for: parsed.authorKeys)
+            }
+            return Book(
+                id: parsed.book.id,
+                title: parsed.book.title,
+                authors: resolvedAuthors.isEmpty ? ["Autor Desconhecido"] : resolvedAuthors,
+                isbn: parsed.book.isbn,
+                coverURL: parsed.book.coverURL
+            )
+        }
+
+        // 3. Open Library search.json?isbn=...
+        if let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let searchURL = URL(string: "https://openlibrary.org/search.json?isbn=\(encodedISBN)&limit=5"),
+           let (data, response) = try? await URLSession.shared.data(from: searchURL),
+           let httpResponse = response as? HTTPURLResponse,
+           (200..<300).contains(httpResponse.statusCode),
+           let firstMatch = (try? Self.parseSearchDocs(from: data))?.first {
+            return firstMatch
+        }
+
+        // 4. Open Library search.json?q=...
+        if let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedISBN)&limit=5"),
+           let (data, response) = try? await URLSession.shared.data(from: fallbackURL),
+           let httpResponse = response as? HTTPURLResponse,
+           (200..<300).contains(httpResponse.statusCode),
+           let firstMatch = (try? Self.parseSearchDocs(from: data))?.first {
+            return firstMatch
+        }
+
         return nil
     }
 
     func searchBooks(query: String) async throws -> [Book] {
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty,
-              let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        if Self.isISBNQuery(trimmed) {
+            let cleanISBN = Self.normalizeISBN(trimmed)
+            var results: [Book] = []
+            var seenIDs = Set<String>()
+
+            if let primary = try? await fetchBookBy(isbn: cleanISBN) {
+                results.append(primary)
+                seenIDs.insert(primary.id)
+            }
+
+            if let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                if let url = URL(string: "https://openlibrary.org/search.json?isbn=\(encoded)&limit=10"),
+                   let (data, response) = try? await URLSession.shared.data(from: url),
+                   let httpResponse = response as? HTTPURLResponse,
+                   (200..<300).contains(httpResponse.statusCode),
+                   let olBooks = try? Self.parseSearchDocs(from: data) {
+                    for book in olBooks where !seenIDs.contains(book.id) {
+                        results.append(book)
+                        seenIDs.insert(book.id)
+                    }
+                }
+
+                if results.isEmpty,
+                   let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encoded)&limit=10"),
+                   let (data, response) = try? await URLSession.shared.data(from: fallbackURL),
+                   let httpResponse = response as? HTTPURLResponse,
+                   (200..<300).contains(httpResponse.statusCode),
+                   let olBooks = try? Self.parseSearchDocs(from: data) {
+                    for book in olBooks where !seenIDs.contains(book.id) {
+                        results.append(book)
+                        seenIDs.insert(book.id)
+                    }
+                }
+            }
+
+            return results
+        }
+
+        guard let encodedQuery = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=15") else {
             return []
         }
@@ -55,6 +145,50 @@ class OpenLibraryService {
         }
 
         return try Self.parseSearchDocs(from: data)
+    }
+
+    static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let title = json["title"] as? String,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+
+        var authors: [String] = []
+        if let byStatement = json["by_statement"] as? String,
+           !byStatement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            authors = [byStatement.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+
+        var authorKeys: [String] = []
+        if let authorRefs = json["authors"] as? [[String: Any]] {
+            authorKeys = authorRefs.compactMap { $0["key"] as? String }
+        }
+
+        var coverURL: URL? = nil
+        if let covers = json["covers"] as? [Int], let firstCover = covers.first, firstCover > 0 {
+            coverURL = URL(string: "https://covers.openlibrary.org/b/id/\(firstCover)-M.jpg")
+        }
+
+        let book = Book(id: isbn, title: title, authors: authors, isbn: isbn, coverURL: coverURL)
+        return (book, authors, authorKeys)
+    }
+
+    private func fetchAuthorNames(for keys: [String]) async -> [String] {
+        var names: [String] = []
+        for key in keys.prefix(3) {
+            guard let url = URL(string: "https://openlibrary.org\(key).json"),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  let httpResponse = response as? HTTPURLResponse,
+                  (200..<300).contains(httpResponse.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+                  let name = json["name"] as? String,
+                  !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                continue
+            }
+            names.append(name)
+        }
+        return names
     }
 
     func searchBooksBySubject(_ subject: String) async throws -> [Book] {
