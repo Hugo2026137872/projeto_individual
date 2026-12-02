@@ -17,6 +17,12 @@
 		9ADFD60430B8A51A00DC9540 /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD60330B8A51A00DC9540 /* Services.swift */; };
 		9ADFD60630B8A55700DC9540 /* BarcodeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD60530B8A55700DC9540 /* BarcodeScannerView.swift */; };
 		9ADFD60830B8A59E00DC9540 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD60730B8A59E00DC9540 /* Views.swift */; };
+		9ADFD61030B8B00100DC9540 /* RecommendationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61130B8B00100DC9540 /* RecommendationService.swift */; };
+		9ADFD61230B8B00100DC9540 /* AuthAndStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61330B8B00100DC9540 /* AuthAndStorage.swift */; };
+		9ADFD61430B8B00100DC9540 /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61530B8B00100DC9540 /* LibraryManager.swift */; };
+		9ADFD61630B8B00100DC9540 /* SearchAndRecommendationsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */; };
+		9ADFD61830B8B00100DC9540 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61930B8B00100DC9540 /* LibraryViews.swift */; };
+		9ADFD61A30B8B00100DC9540 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +57,12 @@
 		9ADFD60530B8A55700DC9540 /* BarcodeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeScannerView.swift; sourceTree = "<group>"; };
 		9ADFD60730B8A59E00DC9540 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		9ADFD60930B8A5B000DC9540 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9ADFD61130B8B00100DC9540 /* RecommendationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendationService.swift; sourceTree = "<group>"; };
+		9ADFD61330B8B00100DC9540 /* AuthAndStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthAndStorage.swift; sourceTree = "<group>"; };
+		9ADFD61530B8B00100DC9540 /* LibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
+		9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchAndRecommendationsViews.swift; sourceTree = "<group>"; };
+		9ADFD61930B8B00100DC9540 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
+		9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,8 +118,14 @@
 				9A91584130B89FAA00E085B4 /* Preview Content */,
 				9ADFD60130B8A4EA00DC9540 /* Models.swift */,
 				9ADFD60330B8A51A00DC9540 /* Services.swift */,
+				9ADFD61130B8B00100DC9540 /* RecommendationService.swift */,
+				9ADFD61330B8B00100DC9540 /* AuthAndStorage.swift */,
+				9ADFD61530B8B00100DC9540 /* LibraryManager.swift */,
 				9ADFD60530B8A55700DC9540 /* BarcodeScannerView.swift */,
 				9ADFD60730B8A59E00DC9540 /* Views.swift */,
+				9ADFD61730B8B00100DC9540 /* SearchAndRecommendationsViews.swift */,
+				9ADFD61930B8B00100DC9540 /* LibraryViews.swift */,
+				9ADFD61B30B8B00100DC9540 /* ProfileViews.swift */,
 				9ADFD60930B8A5B000DC9540 /* Info.plist */,
 			);
 			path = projeto;
@@ -271,7 +289,13 @@
 				9ADFD60030B8A41100DC9540 /* BookNestApp.swift in Sources */,
 				9ADFD60630B8A55700DC9540 /* BarcodeScannerView.swift in Sources */,
 				9ADFD60430B8A51A00DC9540 /* Services.swift in Sources */,
+				9ADFD61030B8B00100DC9540 /* RecommendationService.swift in Sources */,
+				9ADFD61230B8B00100DC9540 /* AuthAndStorage.swift in Sources */,
+				9ADFD61430B8B00100DC9540 /* LibraryManager.swift in Sources */,
 				9ADFD60830B8A59E00DC9540 /* Views.swift in Sources */,
+				9ADFD61630B8B00100DC9540 /* SearchAndRecommendationsViews.swift in Sources */,
+				9ADFD61830B8B00100DC9540 /* LibraryViews.swift in Sources */,
+				9ADFD61A30B8B00100DC9540 /* ProfileViews.swift in Sources */,
 				9ADFD60230B8A4EA00DC9540 /* Models.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

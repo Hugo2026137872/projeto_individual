@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_PORT = Number(process.env.PORT) || 3000;
 const DEFAULT_HOST = process.env.HOST || "0.0.0.0";
 const DEFAULT_DB_PATH = process.env.DB_PATH || path.join(__dirname, "data", "db.json");
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 const VALID_STATUSES = new Set([
   "Com interesse",
@@ -17,6 +18,16 @@ const VALID_STATUSES = new Set([
   "Lido",
   "Desisti de ler"
 ]);
+
+function pruneExpiredSessions(db) {
+  if (!db.sessions || typeof db.sessions !== "object") return;
+  const now = Date.now();
+  for (const [token, entry] of Object.entries(db.sessions)) {
+    if (entry && typeof entry === "object" && Number.isFinite(entry.expiresAt) && entry.expiresAt <= now) {
+      delete db.sessions[token];
+    }
+  }
+}
 
 /**
  * Ensures the JSON database file exists and returns parsed state.
@@ -38,7 +49,7 @@ function loadDatabase(dbPath) {
   }
 
   const parsed = JSON.parse(raw);
-  return {
+  const state = {
     users: Array.isArray(parsed.users) ? parsed.users : [],
     sessions: parsed.sessions && typeof parsed.sessions === "object" && !Array.isArray(parsed.sessions)
       ? parsed.sessions
@@ -46,17 +57,19 @@ function loadDatabase(dbPath) {
     books: Array.isArray(parsed.books) ? parsed.books : [],
     reviews: Array.isArray(parsed.reviews) ? parsed.reviews : []
   };
+  pruneExpiredSessions(state);
+  return state;
 }
 
 /**
- * Writes state atomically via a temporary file to prevent partial writes.
+ * Writes state atomically via a unique temporary file to prevent partial writes or races.
  */
 function saveDatabase(dbPath, state) {
   const dir = path.dirname(dbPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const tmpPath = `${dbPath}.tmp`;
+  const tmpPath = `${dbPath}.${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
   fs.renameSync(tmpPath, dbPath);
 }
@@ -151,6 +164,30 @@ function sanitizeBook(book) {
   };
 }
 
+function sanitizeReview(review, currentUserId = null) {
+  return {
+    id: review.id,
+    bookId: review.bookId,
+    bookTitle: review.bookTitle ?? null,
+    username: review.username,
+    content: review.content,
+    rating: review.rating,
+    date: review.date,
+    isMine: Boolean(currentUserId && review.userId === currentUserId)
+  };
+}
+
+function syncBookRatingForUser(db, userId, bookId) {
+  const bookIndex = db.books.findIndex(
+    (b) => b.userId === userId && b.id === bookId
+  );
+  if (bookIndex === -1) return;
+  const latestReview = db.reviews.find(
+    (r) => r.userId === userId && r.bookId === bookId
+  );
+  db.books[bookIndex].userRating = latestReview ? latestReview.rating : null;
+}
+
 function extractBearerToken(req) {
   const authHeader = req.headers.authorization || "";
   if (!authHeader.startsWith("Bearer ")) {
@@ -163,7 +200,20 @@ function extractBearerToken(req) {
 function getAuthenticatedUser(req, db) {
   const token = extractBearerToken(req);
   if (!token) return null;
-  const userId = db.sessions[token];
+  const entry = db.sessions[token];
+  if (!entry) return null;
+
+  let userId = null;
+  if (typeof entry === "string") {
+    userId = entry;
+  } else if (typeof entry === "object" && typeof entry.userId === "string") {
+    if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) {
+      delete db.sessions[token];
+      return null;
+    }
+    userId = entry.userId;
+  }
+
   if (!userId) return null;
   return db.users.find((u) => u.id === userId) || null;
 }
@@ -290,8 +340,8 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
           sendJSON(res, 400, { error: "Indica um email válido." });
           return;
         }
-        if (password.length < 4) {
-          sendJSON(res, 400, { error: "A palavra-passe deve ter pelo menos 4 caracteres." });
+        if (password.length < 6) {
+          sendJSON(res, 400, { error: "A palavra-passe deve ter pelo menos 6 caracteres." });
           return;
         }
 
@@ -308,8 +358,9 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
           createdAt: new Date().toISOString()
         };
         const token = crypto.randomBytes(32).toString("hex");
+        pruneExpiredSessions(db);
         db.users.push(newUser);
-        db.sessions[token] = newUser.id;
+        db.sessions[token] = { userId: newUser.id, expiresAt: Date.now() + SESSION_TTL_MS };
         saveDatabase(dbPath, db);
 
         sendJSON(res, 201, { token, user: sanitizeUser(newUser) });
@@ -334,7 +385,8 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
         }
 
         const token = crypto.randomBytes(32).toString("hex");
-        db.sessions[token] = user.id;
+        pruneExpiredSessions(db);
+        db.sessions[token] = { userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS };
         saveDatabase(dbPath, db);
 
         sendJSON(res, 200, { token, user: sanitizeUser(user) });
@@ -502,7 +554,6 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
                 db.books
                   .filter((b) => normalizeTitle(b.title) === normalizedTargetTitle)
                   .map((b) => b.id)
-                  .limit(5)
               )
             : new Set();
 
@@ -526,7 +577,7 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
             (r) => r.username.toLowerCase() === usernameFilter.toLowerCase()
           );
         }
-        sendJSON(res, 200, reviews);
+        sendJSON(res, 200, reviews.map((r) => sanitizeReview(r, user.id)));
         return;
       }
 
@@ -546,18 +597,73 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
         }
 
         db.reviews.unshift(review);
-
-        // Keep authenticated user's book userRating synchronized
-        const bookIndex = db.books.findIndex(
-          (b) => b.userId === user.id && b.id === review.bookId
-        );
-        if (bookIndex !== -1) {
-          db.books[bookIndex].userRating = review.rating;
-        }
+        syncBookRatingForUser(db, user.id, review.bookId);
 
         saveDatabase(dbPath, db);
-        sendJSON(res, 201, review);
+        sendJSON(res, 201, sanitizeReview(review, user.id));
         return;
+      }
+
+      // PATCH or DELETE /api/reviews/:reviewId
+      if (pathname.startsWith("/api/reviews/")) {
+        const user = getAuthenticatedUser(req, db);
+        if (!user) {
+          sendJSON(res, 401, { error: "Autenticação necessária." });
+          return;
+        }
+
+        const encodedId = pathname.slice("/api/reviews/".length);
+        const reviewId = decodeURIComponent(encodedId);
+        if (!reviewId) {
+          sendJSON(res, 400, { error: "Missing review ID." });
+          return;
+        }
+
+        const reviewIndex = db.reviews.findIndex((r) => r.id === reviewId);
+        if (reviewIndex === -1) {
+          sendJSON(res, 404, { error: "Review not found." });
+          return;
+        }
+
+        const targetReview = db.reviews[reviewIndex];
+        if (targetReview.userId !== user.id) {
+          sendJSON(res, 403, { error: "Não tens permissão para alterar esta avaliação." });
+          return;
+        }
+
+        if (method === "PATCH") {
+          const body = await readRequestBody(req);
+
+          if (body.content !== undefined) {
+            if (typeof body.content !== "string" || !body.content.trim()) {
+              sendJSON(res, 400, { error: "Field 'content' must be a non-empty string." });
+              return;
+            }
+            targetReview.content = body.content.trim();
+          }
+
+          if (body.rating !== undefined) {
+            const rating = Number(body.rating);
+            if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+              sendJSON(res, 400, { error: "Field 'rating' must be an integer between 1 and 5." });
+              return;
+            }
+            targetReview.rating = rating;
+          }
+
+          syncBookRatingForUser(db, user.id, targetReview.bookId);
+          saveDatabase(dbPath, db);
+          sendJSON(res, 200, sanitizeReview(targetReview, user.id));
+          return;
+        }
+
+        if (method === "DELETE") {
+          db.reviews.splice(reviewIndex, 1);
+          syncBookRatingForUser(db, user.id, targetReview.bookId);
+          saveDatabase(dbPath, db);
+          sendNoContent(res);
+          return;
+        }
       }
 
       sendJSON(res, 404, { error: "Route not found." });
