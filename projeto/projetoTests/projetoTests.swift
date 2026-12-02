@@ -76,12 +76,42 @@ final class projetoTests: XCTestCase {
             rating: 5
         )
         try await repo.saveReview(review)
-        let bookReviews = try await repo.fetchReviews(bookId: book.id, bookTitle: book.title)
+        var bookReviews = try await repo.fetchReviews(bookId: book.id, bookTitle: book.title)
         XCTAssertEqual(bookReviews.count, 1)
+
+        let updatedReview = try await repo.updateReview(reviewId: review.id, content: "Editado.", rating: 4)
+        XCTAssertEqual(updatedReview.content, "Editado.")
+        XCTAssertEqual(updatedReview.rating, 4)
+        bookReviews = try await repo.fetchReviews(bookId: book.id, bookTitle: book.title)
+        XCTAssertEqual(bookReviews.first?.content, "Editado.")
+
+        try await repo.deleteReview(reviewId: review.id)
+        bookReviews = try await repo.fetchReviews(bookId: book.id, bookTitle: book.title)
+        XCTAssertTrue(bookReviews.isEmpty)
 
         try await repo.deleteBook(bookId: book.id)
         fetched = try await repo.fetchBooks()
         XCTAssertTrue(fetched.isEmpty)
+    }
+
+    func testReviewDecodingWithIsMine() throws {
+        let json = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "bookId": "9780132350884",
+          "bookTitle": "Clean Code",
+          "username": "Maria",
+          "content": "Ótimo!",
+          "rating": 5,
+          "date": "2026-12-01T10:00:00.000Z",
+          "isMine": true
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(Review.self, from: json)
+        XCTAssertEqual(decoded.isMine, true)
+        XCTAssertEqual(decoded.username, "Maria")
     }
 
     func testUserTasteProfileLikesAndDislikes() {

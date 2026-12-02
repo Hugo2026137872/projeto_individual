@@ -36,6 +36,7 @@ struct Review: Identifiable, Codable, Hashable {
     let content: String
     let rating: Int
     var date: Date
+    let isMine: Bool?
     
     init(
         id: UUID = UUID(),
@@ -44,7 +45,8 @@ struct Review: Identifiable, Codable, Hashable {
         username: String,
         content: String,
         rating: Int,
-        date: Date = Date()
+        date: Date = Date(),
+        isMine: Bool? = nil
     ) {
         self.id = id
         self.bookId = bookId
@@ -53,6 +55,7 @@ struct Review: Identifiable, Codable, Hashable {
         self.content = content
         self.rating = rating
         self.date = date
+        self.isMine = isMine
     }
 }
 

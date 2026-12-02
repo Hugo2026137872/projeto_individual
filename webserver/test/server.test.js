@@ -38,6 +38,18 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
     const unauthBooksRes = await fetch(`${baseURL}/books`);
     assert.equal(unauthBooksRes.status, 401);
 
+    // 2.5 Password shorter than 6 chars rejected
+    const shortPwRes = await fetch(`${baseURL}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Curta",
+        email: "curta@example.com",
+        password: "12345"
+      })
+    });
+    assert.equal(shortPwRes.status, 400);
+
     // 3. Register User 1
     const reg1Res = await fetch(`${baseURL}/auth/register`, {
       method: "POST",
@@ -174,6 +186,8 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
     const createdReview = await reviewRes.json();
     assert.equal(createdReview.username, "Maria Silva");
     assert.equal(createdReview.bookTitle, "Clean Code");
+    assert.equal(createdReview.isMine, true);
+    assert.equal("userId" in createdReview, false);
 
     const mariaMineReviews = await (await fetch(`${baseURL}/reviews?mine=true`, {
       headers: { Authorization: `Bearer ${mariaToken}` }
@@ -189,6 +203,8 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
       headers: { Authorization: `Bearer ${joaoToken}` }
     })).json();
     assert.equal(bookReviews.length, 1);
+    assert.equal(bookReviews[0].isMine, false);
+    assert.equal("userId" in bookReviews[0], false);
 
     // Another user searching by a different edition ISBN / work key still gets Maria's review via title
     const crossEditionReviews = await (
@@ -198,12 +214,78 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
     ).json();
     assert.equal(crossEditionReviews.length, 1);
     assert.equal(crossEditionReviews[0].username, "Maria Silva");
+    assert.equal(crossEditionReviews[0].isMine, false);
 
     // Maria's book userRating was synced
     const mariaBookAfterReview = await (await fetch(`${baseURL}/books/${sampleBook.id}`, {
       headers: { Authorization: `Bearer ${mariaToken}` }
     })).json();
     assert.equal(mariaBookAfterReview.userRating, 5);
+
+    // 10.5 Non-owner cannot edit or delete Maria's review
+    const forbiddenPatch = await fetch(`${baseURL}/reviews/${createdReview.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${joaoToken}`
+      },
+      body: JSON.stringify({ content: "Hacked", rating: 1 })
+    });
+    assert.equal(forbiddenPatch.status, 403);
+
+    const forbiddenDelete = await fetch(`${baseURL}/reviews/${createdReview.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${joaoToken}` }
+    });
+    assert.equal(forbiddenDelete.status, 403);
+
+    // Owner can edit review and userRating syncs
+    const editReviewRes = await fetch(`${baseURL}/reviews/${createdReview.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${mariaToken}`
+      },
+      body: JSON.stringify({ content: "Muito bom mesmo!", rating: 4 })
+    });
+    assert.equal(editReviewRes.status, 200);
+    const editedReview = await editReviewRes.json();
+    assert.equal(editedReview.content, "Muito bom mesmo!");
+    assert.equal(editedReview.rating, 4);
+    assert.equal(editedReview.isMine, true);
+
+    const mariaBookAfterEdit = await (await fetch(`${baseURL}/books/${sampleBook.id}`, {
+      headers: { Authorization: `Bearer ${mariaToken}` }
+    })).json();
+    assert.equal(mariaBookAfterEdit.userRating, 4);
+
+    // Owner can delete review and userRating resets to null
+    const deleteReviewRes = await fetch(`${baseURL}/reviews/${createdReview.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${mariaToken}` }
+    });
+    assert.equal(deleteReviewRes.status, 204);
+
+    const mariaBookAfterDelete = await (await fetch(`${baseURL}/books/${sampleBook.id}`, {
+      headers: { Authorization: `Bearer ${mariaToken}` }
+    })).json();
+    assert.equal(mariaBookAfterDelete.userRating, null);
+
+    // Re-create review for persistence checks below
+    const recreateReviewRes = await fetch(`${baseURL}/reviews`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${mariaToken}`
+      },
+      body: JSON.stringify({
+        bookId: sampleBook.id,
+        bookTitle: sampleBook.title,
+        content: "Excelente livro!",
+        rating: 5
+      })
+    });
+    assert.equal(recreateReviewRes.status, 201);
 
     // 11. Logout invalidates token, but keeps user's books & reviews intact upon re-login
     const logoutRes = await fetch(`${baseURL}/auth/logout`, {
@@ -241,6 +323,25 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
     assert.equal(persisted.users.length, 2);
     assert.equal(persisted.books.length, 1);
     assert.equal(persisted.reviews.length, 1);
+
+    // 13. Expired session token in db.json is rejected with 401
+    persisted.sessions["expired-test-token"] = {
+      userId: persisted.users[0].id,
+      expiresAt: Date.now() - 1000
+    };
+    fs.writeFileSync(dbPath, JSON.stringify(persisted, null, 2), "utf8");
+
+    const tempDir2Server = createServer({ dbPath, silent: true });
+    await new Promise((resolve) => tempDir2Server.listen(0, "127.0.0.1", resolve));
+    try {
+      const addr2 = tempDir2Server.address();
+      const expiredRes = await fetch(`http://127.0.0.1:${addr2.port}/api/auth/me`, {
+        headers: { Authorization: "Bearer expired-test-token" }
+      });
+      assert.equal(expiredRes.status, 401);
+    } finally {
+      await new Promise((resolve) => tempDir2Server.close(resolve));
+    }
   } finally {
     await cleanup();
   }
