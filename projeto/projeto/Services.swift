@@ -1,5 +1,10 @@
 import Foundation
 
+struct BookSearchResult {
+    let books: [Book]
+    let infoNotice: String?
+}
+
 // MARK: - Open Library API Service
 class OpenLibraryService {
     static func normalizeISBN(_ raw: String) -> String {
@@ -145,6 +150,159 @@ class OpenLibraryService {
         }
 
         return try Self.parseSearchDocs(from: data)
+    }
+
+    func searchBooksWithNotice(query: String) async throws -> BookSearchResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return BookSearchResult(books: [], infoNotice: nil)
+        }
+
+        let directResults = try await searchBooks(query: trimmed)
+        if !directResults.isEmpty || !Self.isISBNQuery(trimmed) {
+            return BookSearchResult(books: directResults, infoNotice: nil)
+        }
+
+        let cleanISBN = Self.normalizeISBN(trimmed)
+        return await resolveAlternativeEditions(forISBN: cleanISBN)
+    }
+
+    static func parseISBNMetadataJSON(from rawText: String) -> (originalTitle: String, localTitle: String, author: String)? {
+        let clean = rawText
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let jsonString: String
+        if let start = clean.firstIndex(of: "{"),
+           let end = clean.lastIndex(of: "}"),
+           start <= end {
+            jsonString = String(clean[start...end])
+        } else {
+            jsonString = clean
+        }
+
+        guard let data = jsonString.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
+            return nil
+        }
+
+        let originalTitle = (dict["originalTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let localTitle = (dict["localTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let author = (dict["author"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !originalTitle.isEmpty || !localTitle.isEmpty else {
+            return nil
+        }
+        return (originalTitle, localTitle, author)
+    }
+
+    private func resolveAlternativeEditions(forISBN cleanISBN: String) async -> BookSearchResult {
+        var metadata: (originalTitle: String, localTitle: String, author: String)? = nil
+
+        if GeminiConfig.hasAPIKey {
+            metadata = await resolveISBNMetadataWithGemini(isbn: cleanISBN)
+        }
+        if metadata == nil {
+            metadata = await resolveISBNMetadataWithWikidata(isbn: cleanISBN)
+        }
+
+        guard let metadata else {
+            return BookSearchResult(books: [], infoNotice: nil)
+        }
+
+        let primaryTitle = !metadata.originalTitle.isEmpty ? metadata.originalTitle : metadata.localTitle
+        var queries: [String] = []
+        if !primaryTitle.isEmpty && !metadata.author.isEmpty {
+            queries.append("\(primaryTitle) \(metadata.author)")
+        }
+        if !primaryTitle.isEmpty {
+            queries.append(primaryTitle)
+        }
+        if !metadata.localTitle.isEmpty && metadata.localTitle.caseInsensitiveCompare(primaryTitle) != .orderedSame {
+            queries.append(metadata.localTitle)
+        }
+
+        for q in queries {
+            if let books = try? await searchBooks(query: q), !books.isEmpty {
+                let notice = "Edição deste ISBN não encontrada na Open Library. A mostrar versões disponíveis de '\(primaryTitle)' noutros idiomas."
+                return BookSearchResult(books: books, infoNotice: notice)
+            }
+        }
+
+        return BookSearchResult(books: [], infoNotice: nil)
+    }
+
+    private func resolveISBNMetadataWithGemini(isbn: String) async -> (originalTitle: String, localTitle: String, author: String)? {
+        let model = GeminiConfig.modelName
+        let encodedModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? GeminiConfig.defaultModelName
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+            return nil
+        }
+
+        let prompt = """
+        Identify the book with ISBN \(isbn).
+        If you are confident about this ISBN, reply ONLY with valid JSON:
+        {"originalTitle": "original title (prefer English or original publication language)", "localTitle": "local/Portuguese title if applicable", "author": "primary author name"}
+        If you do not know this ISBN with confidence, reply with:
+        {"originalTitle": "", "localTitle": "", "author": ""}
+        """
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(GeminiConfig.apiKey, forHTTPHeaderField: "x-goog-api-key")
+
+        let payload: [String: Any] = [
+            "contents": [["parts": [["text": prompt]]]],
+            "generationConfig": ["responseMimeType": "application/json", "temperature": 0.1]
+        ]
+
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        request.httpBody = body
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = json["candidates"] as? [[String: Any]],
+              let content = candidates.first?["content"] as? [String: Any],
+              let parts = content["parts"] as? [[String: Any]],
+              let text = parts.first?["text"] as? String else {
+            return nil
+        }
+
+        return Self.parseISBNMetadataJSON(from: text)
+    }
+
+    private func resolveISBNMetadataWithWikidata(isbn: String) async -> (originalTitle: String, localTitle: String, author: String)? {
+        guard let encoded = isbn.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://www.wikidata.org/w/api.php?action=query&list=search&srsearch=\(encoded)&format=json&srlimit=3"),
+              let (data, response) = try? await URLSession.shared.data(from: searchURL),
+              let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let queryObj = json["query"] as? [String: Any],
+              let searchResults = queryObj["search"] as? [[String: Any]],
+              let entityId = searchResults.first?["title"] as? String,
+              let entityURL = URL(string: "https://www.wikidata.org/wiki/Special:EntityData/\(entityId).json"),
+              let (entityData, entityResponse) = try? await URLSession.shared.data(from: entityURL),
+              let entityHTTP = entityResponse as? HTTPURLResponse,
+              (200..<300).contains(entityHTTP.statusCode),
+              let entityJSON = try? JSONSerialization.jsonObject(with: entityData) as? [String: Any],
+              let entities = entityJSON["entities"] as? [String: Any],
+              let entity = entities[entityId] as? [String: Any],
+              let labels = entity["labels"] as? [String: Any] else {
+            return nil
+        }
+
+        let enLabel = (labels["en"] as? [String: Any])?["value"] as? String ?? ""
+        let ptLabel = (labels["pt"] as? [String: Any])?["value"] as? String ?? ""
+        let firstLabel = (labels.values.first as? [String: Any])?["value"] as? String ?? ""
+        let originalTitle = !enLabel.isEmpty ? enLabel : (!firstLabel.isEmpty ? firstLabel : ptLabel)
+        guard !originalTitle.isEmpty else { return nil }
+        return (originalTitle, ptLabel, "")
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {

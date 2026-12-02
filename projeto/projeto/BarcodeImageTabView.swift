@@ -449,10 +449,7 @@ struct BarcodeImageTabView: View {
             }
 
             detectedISBN = isbn
-            var resolvedBook = try? await openLibraryService.fetchBookBy(isbn: isbn)
-            if resolvedBook == nil {
-                resolvedBook = try? await openLibraryService.searchBooks(query: isbn).first
-            }
+            let resolvedBook = try? await openLibraryService.fetchBookBy(isbn: isbn)
 
             isProcessing = false
             libraryManager.openSearchForISBN(isbn, resolvedBook: resolvedBook)

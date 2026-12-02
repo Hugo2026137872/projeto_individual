@@ -8,6 +8,7 @@ struct PesquisarView: View {
     @State private var resultados: [Book] = []
     @State private var isSearching = false
     @State private var searchError: String? = nil
+    @State private var searchInfoNotice: String? = nil
 
     let filtros = ["Todos", "Ficção", "Não-ficção", "Fantasia", "História"]
     private let filtroSubjects: [String: String] = [
@@ -39,6 +40,7 @@ struct PesquisarView: View {
                             Button {
                                 textoPesquisa = ""
                                 resultados = []
+                                searchInfoNotice = nil
                             } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundColor(.gray)
                             }
@@ -91,10 +93,33 @@ struct PesquisarView: View {
                         .listRowSeparator(.hidden)
                     }
 
+                    if let searchInfoNotice {
+                        HStack(spacing: 10) {
+                            Image(systemName: "globe")
+                                .foregroundColor(.green)
+                            Text(searchInfoNotice)
+                                .font(.caption)
+                                .foregroundColor(.primary)
+                        }
+                        .padding(10)
+                        .background(Color.green.opacity(0.1))
+                        .cornerRadius(10)
+                        .listRowSeparator(.hidden)
+                    }
+
                     Section(header: Text("Resultados").font(.headline).foregroundColor(.primary).textCase(nil)) {
                         if resultados.isEmpty && !isSearching {
-                            Text(textoPesquisa.isEmpty ? "Escreva algo para pesquisar na Open Library." : "Nenhum livro encontrado.")
-                                .foregroundColor(.secondary)
+                            if textoPesquisa.isEmpty {
+                                Text("Escreva algo para pesquisar na Open Library.")
+                                    .foregroundColor(.secondary)
+                            } else if OpenLibraryService.isISBNQuery(textoPesquisa) {
+                                Text("Este ISBN não está indexado na Open Library. Pesquisa pelo título original ou autor (ou ativa a IA Gemini no Perfil para tentar encontrar versões noutros idiomas automaticamente).")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            } else {
+                                Text("Nenhum livro encontrado.")
+                                    .foregroundColor(.secondary)
+                            }
                         } else {
                             ForEach(resultados) { livro in
                                 NavigationLink(value: livro) {
@@ -134,6 +159,7 @@ struct PesquisarView: View {
         guard !trimmed.isEmpty else { return }
         isSearching = true
         searchError = nil
+        searchInfoNotice = nil
 
         var queryFinal = trimmed
         if let subject = filtroSubjects[filtroSelecionado] {
@@ -141,7 +167,9 @@ struct PesquisarView: View {
         }
 
         do {
-            resultados = try await apiService.searchBooks(query: queryFinal)
+            let result = try await apiService.searchBooksWithNotice(query: queryFinal)
+            resultados = result.books
+            searchInfoNotice = result.infoNotice
         } catch {
             print("Erro ao pesquisar: \(error)")
             searchError = "Erro ao pesquisar na Open Library: \(error.localizedDescription)"
