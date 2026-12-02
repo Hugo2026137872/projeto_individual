@@ -214,6 +214,23 @@ final class projetoTests: XCTestCase {
         XCTAssertNil(BarcodeImageReader.extractBestISBN(from: ["   ", ""]))
     }
 
+    func testBarcodeImageReaderISBNValidationAndOCRExtraction() {
+        XCTAssertTrue(BarcodeImageReader.isValidISBN13("9789895821402"))
+        XCTAssertFalse(BarcodeImageReader.isValidISBN13("9789895821409"))
+        XCTAssertTrue(BarcodeImageReader.isValidISBN10("020161622X"))
+        XCTAssertFalse(BarcodeImageReader.isValidISBN10("0201616221"))
+
+        XCTAssertEqual(
+            BarcodeImageReader.extractISBNFromText(["ISBN 978-989-582-140-2"]),
+            "9789895821402"
+        )
+        XCTAssertEqual(
+            BarcodeImageReader.extractISBNFromText(["9", "789895 821402"]),
+            "9789895821402"
+        )
+        XCTAssertNil(BarcodeImageReader.extractISBNFromText(["No ISBN here 12345"]))
+    }
+
     func testOnDeviceRecommendationAuthorDiversityAndRotation() {
         let owned = Book(
             id: "owned-1",
