@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import UniformTypeIdentifiers
 import Vision
 import ImageIO
@@ -73,11 +72,53 @@ enum BarcodeImageReader {
     }
 }
 
+// MARK: - UIImagePickerController Wrapper (avoids PHAssetExportRequest failures on iOS 16 Simulator)
+private struct PhotoLibraryPicker: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
+    let onImagePicked: (UIImage) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let parent: PhotoLibraryPicker
+
+        init(_ parent: PhotoLibraryPicker) {
+            self.parent = parent
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onImagePicked(image)
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
+        }
+    }
+}
+
 // MARK: - Aba: Ler Código de Barras por Imagem
 struct BarcodeImageTabView: View {
     @EnvironmentObject var libraryManager: LibraryManager
-    @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var selectedImage: UIImage? = nil
+    @State private var isShowingPhotoPicker = false
     @State private var isShowingFileImporter = false
     @State private var isProcessing = false
     @State private var detectedISBN: String? = nil
@@ -104,7 +145,7 @@ struct BarcodeImageTabView: View {
                             Text("Insere uma imagem com código de barras")
                                 .font(.headline)
                                 .multilineTextAlignment(.center)
-                            Text("Carrega uma foto da galeria ou dos ficheiros. No Simulador iOS podes arrastar uma imagem diretamente para a janela do simulador para a guardar na Galeria.")
+                            Text("Escolhe uma imagem da Galeria, dos Ficheiros ou cola uma imagem copiada (Colar Imagem).")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
@@ -148,7 +189,9 @@ struct BarcodeImageTabView: View {
                     }
 
                     VStack(spacing: 12) {
-                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Button {
+                            isShowingPhotoPicker = true
+                        } label: {
                             Label("Escolher da Galeria", systemImage: "photo.on.rectangle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
@@ -169,14 +212,27 @@ struct BarcodeImageTabView: View {
                         .buttonStyle(.bordered)
                         .tint(.green)
                         .disabled(isProcessing)
+
+                        Button {
+                            pasteImageFromClipboard()
+                        } label: {
+                            Label("Colar Imagem", systemImage: "doc.on.clipboard")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.green)
+                        .disabled(isProcessing)
                     }
                 }
                 .padding()
             }
             .navigationTitle("Ler Código")
-            .onChange(of: selectedPhotoItem) { newItem in
-                guard let newItem else { return }
-                Task { await loadPhotoItem(newItem) }
+            .sheet(isPresented: $isShowingPhotoPicker) {
+                PhotoLibraryPicker { image in
+                    Task { await processImage(image) }
+                }
             }
             .fileImporter(
                 isPresented: $isShowingFileImporter,
@@ -188,20 +244,14 @@ struct BarcodeImageTabView: View {
         }
     }
 
-    @MainActor
-    private func loadPhotoItem(_ item: PhotosPickerItem) async {
+    private func pasteImageFromClipboard() {
         errorMessage = nil
         detectedISBN = nil
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else {
-                errorMessage = "Não foi possível carregar a imagem selecionada."
-                return
-            }
-            await processImage(image)
-        } catch {
-            errorMessage = "Erro ao carregar imagem: \(error.localizedDescription)"
+        guard let image = UIPasteboard.general.image else {
+            errorMessage = "Nenhuma imagem encontrada na área de transferência. Copia uma imagem primeiro."
+            return
         }
+        Task { await processImage(image) }
     }
 
     private func handleFileImport(_ result: Result<[URL], Error>) {
