@@ -231,18 +231,6 @@
     },
     {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
-      "id": "OL2943602W",
-      "title": "Infinite Jest",
-      "authors": [
-        "David Foster Wallace"
-      ],
-      "isbn": "",
-      "coverURL": "https://covers.openlibrary.org/b/id/8237639-M.jpg",
-      "status": "Lido",
-      "userRating": 5
-    },
-    {
-      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
       "id": "OL45018229W",
       "title": "Crime and Punishment",
       "authors": [
@@ -325,6 +313,19 @@
       "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
       "status": "Lido",
       "userRating": 4
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL2943602W",
+      "title": "Infinite Jest",
+      "authors": [
+        "David Foster Wallace"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8237639-M.jpg",
+      "status": "A ler",
+      "userRating": null,
+      "source": "Open Library"
     }
   ],
   "reviews": [
