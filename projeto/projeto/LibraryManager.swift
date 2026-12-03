@@ -21,7 +21,6 @@ class LibraryManager: ObservableObject {
         return name.split(separator: " ").first.map(String.init) ?? "Leitor"
     }
 
-    @Published var homePath = NavigationPath()
     @Published var searchPath = NavigationPath()
     @Published var scannerPath = NavigationPath()
     @Published var recommendationsPath = NavigationPath()
@@ -29,7 +28,7 @@ class LibraryManager: ObservableObject {
     @Published var profilePath = NavigationPath()
     @Published var pendingSearchQuery: String? = nil
 
-    @Published var selectedTab: Int = 0 {
+    @Published var selectedTab: Int = 1 {
         didSet {
             if oldValue != selectedTab {
                 resetAllNavigation()
@@ -71,7 +70,7 @@ class LibraryManager: ObservableObject {
         AuthSession.token = response.token
         AuthSession.user = response.user
         self.currentUser = response.user
-        self.selectedTab = 0
+        self.selectedTab = 1
         await loadInitialData()
     }
 
@@ -80,7 +79,7 @@ class LibraryManager: ObservableObject {
         AuthSession.token = response.token
         AuthSession.user = response.user
         self.currentUser = response.user
-        self.selectedTab = 0
+        self.selectedTab = 1
         await loadInitialData()
     }
 
@@ -98,7 +97,7 @@ class LibraryManager: ObservableObject {
         self.reviews = []
         self.userReviews = []
         self.errorMessage = nil
-        self.selectedTab = 0
+        self.selectedTab = 1
         resetAllNavigation()
     }
 
@@ -210,7 +209,6 @@ class LibraryManager: ObservableObject {
     }
 
     func resetAllNavigation() {
-        homePath = NavigationPath()
         searchPath = NavigationPath()
         scannerPath = NavigationPath()
         recommendationsPath = NavigationPath()
