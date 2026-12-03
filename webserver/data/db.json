@@ -216,11 +216,21 @@
       ],
       "isbn": "9789895821402",
       "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
-      "status": "Com interesse",
-      "userRating": null
+      "status": "Lido",
+      "userRating": 4
     }
   ],
   "reviews": [
+    {
+      "id": "E437787E-DC1B-432A-9DF1-932805090BFE",
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "bookId": "9789895821402",
+      "bookTitle": "A piada infinita",
+      "username": "Teste2",
+      "content": "Gostei",
+      "rating": 4,
+      "date": "2026-12-03T15:28:12.000Z"
+    },
     {
       "id": "5A7AA9B4-ED4D-456E-B90B-716E7589BC9E",
       "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",

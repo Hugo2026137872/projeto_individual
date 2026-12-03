@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Aba 5: Perfil
 private enum ProfileDestination: Hashable {
@@ -518,11 +519,80 @@ struct AIModelSettingsView: View {
     }
 }
 
+enum LibraryExporter {
+    struct ExportPayload: Codable {
+        let exportedAt: String
+        let userName: String?
+        let books: [Book]
+        let reviews: [Review]
+    }
+
+    static func makeCSV(books: [Book]) -> String {
+        var rows = ["id,title,authors,isbn,status,userRating,coverURL"]
+        for book in books {
+            let fields = [
+                book.id,
+                book.title,
+                book.authors.joined(separator: "; "),
+                book.isbn,
+                book.status.rawValue,
+                book.userRating.map(String.init) ?? "",
+                book.coverURL?.absoluteString ?? ""
+            ]
+            rows.append(fields.map(escapeCSVField).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    static func makeJSONData(books: [Book], reviews: [Review], userName: String?) throws -> Data {
+        let formatter = ISO8601DateFormatter()
+        let payload = ExportPayload(
+            exportedAt: formatter.string(from: Date()),
+            userName: userName,
+            books: books,
+            reviews: reviews
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(payload)
+    }
+
+    private static func escapeCSVField(_ value: String) -> String {
+        let needsQuotes = value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")
+        guard needsQuotes else { return value }
+        let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
+        return "\"\(escaped)\""
+    }
+}
+
+struct LibraryExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.commaSeparatedText, .json] }
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
 struct DataManagementView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var isSyncing = false
     @State private var feedbackMessage: String? = nil
     @State private var showClearCacheAlert = false
+    @State private var exportDocument: LibraryExportDocument? = nil
+    @State private var exportContentType: UTType = .json
+    @State private var exportFilename = "booknest_biblioteca"
+    @State private var isExporting = false
 
     var body: some View {
         Form {
@@ -575,6 +645,38 @@ struct DataManagementView: View {
                 }
             }
 
+            Section(header: Text("Exportar Biblioteca")) {
+                Button {
+                    let csv = LibraryExporter.makeCSV(books: libraryManager.books)
+                    exportDocument = LibraryExportDocument(data: Data(csv.utf8))
+                    exportContentType = .commaSeparatedText
+                    exportFilename = "booknest_biblioteca.csv"
+                    isExporting = true
+                } label: {
+                    Label("Exportar CSV", systemImage: "doc.text")
+                }
+                .disabled(libraryManager.books.isEmpty && libraryManager.reviews.isEmpty)
+
+                Button {
+                    do {
+                        let jsonData = try LibraryExporter.makeJSONData(
+                            books: libraryManager.books,
+                            reviews: libraryManager.reviews,
+                            userName: libraryManager.currentUser?.name
+                        )
+                        exportDocument = LibraryExportDocument(data: jsonData)
+                        exportContentType = .json
+                        exportFilename = "booknest_biblioteca.json"
+                        isExporting = true
+                    } catch {
+                        feedbackMessage = "Erro ao preparar exportação: \(error.localizedDescription)"
+                    }
+                } label: {
+                    Label("Exportar JSON", systemImage: "curlybraces")
+                }
+                .disabled(libraryManager.books.isEmpty && libraryManager.reviews.isEmpty)
+            }
+
             if let feedbackMessage {
                 Section {
                     Text(feedbackMessage)
@@ -595,6 +697,19 @@ struct DataManagementView: View {
             }
         } message: {
             Text("Remove apenas dados, imagens e respostas guardadas em cache no dispositivo; a tua conta no servidor não é afetada.")
+        }
+        .fileExporter(
+            isPresented: $isExporting,
+            document: exportDocument,
+            contentType: exportContentType,
+            defaultFilename: exportFilename
+        ) { result in
+            switch result {
+            case .success:
+                feedbackMessage = "Biblioteca exportada com sucesso."
+            case .failure(let error):
+                feedbackMessage = "Erro ao exportar: \(error.localizedDescription)"
+            }
         }
     }
 }
