@@ -211,7 +211,8 @@ final class projetoTests: XCTestCase {
           "title": "Livro Exemplo",
           "by_statement": "Autor Teste",
           "authors": [{"key": "/authors/OL123A"}],
-          "covers": [123456]
+          "covers": [123456],
+          "number_of_pages": 464
         }
         """.data(using: .utf8)!
 
@@ -224,6 +225,7 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
         XCTAssertEqual(parsed?.book.source, "Open Library")
         XCTAssertEqual(parsed?.book.displaySource, "Open Library")
+        XCTAssertEqual(parsed?.book.totalPages, 464)
     }
 
     func testBNPDublinCoreXMLParsing() {
@@ -233,6 +235,7 @@ final class projetoTests: XCTestCase {
             xmlns:dc="http://purl.org/dc/elements/1.1/">
           <dc:title>&#x98;A &#x9c;piada infinita</dc:title>
           <dc:creator>Wallace, David Foster, 1962-2008</dc:creator>
+          <dc:format>1198, [2] p., 24 cm</dc:format>
           <dc:identifier>http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&amp;doc=2257829&amp;img=219195&amp;save=true</dc:identifier>
         </dc>
         """.data(using: .utf8)!
@@ -249,6 +252,7 @@ final class projetoTests: XCTestCase {
         )
         XCTAssertEqual(parsed?.source, "Biblioteca Nacional de Portugal")
         XCTAssertEqual(parsed?.displaySource, "Biblioteca Nacional de Portugal")
+        XCTAssertEqual(parsed?.totalPages, 1198)
 
         let noCreatorXML = """
         <?xml version="1.0" encoding="UTF-8"?>
@@ -594,5 +598,45 @@ final class projetoTests: XCTestCase {
 
         XCTAssertEqual(stats.goalProgress(target: 4), 0.5, accuracy: 0.001)
         XCTAssertEqual(stats.goalProgress(target: 1), 1.0, accuracy: 0.001)
+    }
+
+    func testBookReadingProgressPercentageAndBadge() {
+        let halfRead = Book(
+            id: "1",
+            title: "Livro",
+            authors: ["Autor"],
+            isbn: "1",
+            coverURL: nil,
+            status: .reading,
+            currentPage: 150,
+            totalPages: 300
+        )
+        XCTAssertEqual(halfRead.readingProgressPercentage, 50)
+        XCTAssertEqual(halfRead.statusBadgeText, "A ler · 50%")
+
+        let clamped = Book(
+            id: "2",
+            title: "Livro 2",
+            authors: ["Autor"],
+            isbn: "2",
+            coverURL: nil,
+            status: .reading,
+            currentPage: 500,
+            totalPages: 300
+        )
+        XCTAssertEqual(clamped.readingProgressPercentage, 100)
+        XCTAssertEqual(clamped.statusBadgeText, "A ler · 100%")
+
+        let finished = Book(
+            id: "3",
+            title: "Livro 3",
+            authors: ["Autor"],
+            isbn: "3",
+            coverURL: nil,
+            status: .read,
+            currentPage: 150,
+            totalPages: 300
+        )
+        XCTAssertEqual(finished.statusBadgeText, "Lido")
     }
 }

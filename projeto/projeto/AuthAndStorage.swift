@@ -230,6 +230,7 @@ protocol BookRepository {
     func fetchBook(bookId: String) async throws -> Book?
     func saveBook(_ book: Book) async throws
     func updateBookStatus(bookId: String, status: ReadingStatus) async throws
+    func updateBookProgress(bookId: String, currentPage: Int?, totalPages: Int?) async throws
     func deleteBook(bookId: String) async throws
 
     func fetchReviews() async throws -> [Review]
@@ -274,6 +275,17 @@ class LocalBookRepository: BookRepository {
         var current = try await fetchBooks()
         if let index = current.firstIndex(where: { $0.id == bookId }) {
             current[index].status = status
+            if let data = try? JSONEncoder().encode(current) {
+                UserDefaults.standard.set(data, forKey: booksKey)
+            }
+        }
+    }
+
+    func updateBookProgress(bookId: String, currentPage: Int?, totalPages: Int?) async throws {
+        var current = try await fetchBooks()
+        if let index = current.firstIndex(where: { $0.id == bookId }) {
+            current[index].currentPage = currentPage
+            current[index].totalPages = totalPages
             if let data = try? JSONEncoder().encode(current) {
                 UserDefaults.standard.set(data, forKey: booksKey)
             }
@@ -481,6 +493,17 @@ class RemoteBookRepository: BookRepository {
     func updateBookStatus(bookId: String, status: ReadingStatus) async throws {
         let url = try makeURL(pathComponents: ["books", bookId])
         let body = try makeEncoder().encode(["status": status.rawValue])
+        let (data, response) = try await URLSession.shared.data(for: makeRequest(url: url, method: "PATCH", body: body))
+        try validateResponse(response, data: data)
+    }
+
+    func updateBookProgress(bookId: String, currentPage: Int?, totalPages: Int?) async throws {
+        let url = try makeURL(pathComponents: ["books", bookId])
+        let payload: [String: Any] = [
+            "currentPage": currentPage as Any? ?? NSNull(),
+            "totalPages": totalPages as Any? ?? NSNull()
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload, options: [])
         let (data, response) = try await URLSession.shared.data(for: makeRequest(url: url, method: "PATCH", body: body))
         try validateResponse(response, data: data)
     }

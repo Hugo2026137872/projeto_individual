@@ -420,6 +420,51 @@ class LibraryManager: ObservableObject {
         }
     }
 
+    func updateReadingProgress(for bookId: String, currentPage: Int?, totalPages: Int?) {
+        guard let index = books.firstIndex(where: { $0.id == bookId }) else { return }
+
+        let normalizedTotal = totalPages.flatMap { $0 > 0 ? $0 : nil }
+        let normalizedCurrent: Int?
+        if let rawCurrent = currentPage, rawCurrent >= 0 {
+            if let total = normalizedTotal {
+                normalizedCurrent = min(rawCurrent, total)
+            } else {
+                normalizedCurrent = rawCurrent
+            }
+        } else {
+            normalizedCurrent = nil
+        }
+
+        let previousCurrent = books[index].currentPage
+        let previousTotal = books[index].totalPages
+        books[index].currentPage = normalizedCurrent
+        books[index].totalPages = normalizedTotal
+        LibraryCacheStore.saveBooks(books)
+
+        pendingBookMutations += 1
+        Task {
+            do {
+                try await repository.updateBookProgress(
+                    bookId: bookId,
+                    currentPage: normalizedCurrent,
+                    totalPages: normalizedTotal
+                )
+                LibraryCacheStore.saveBooks(books)
+                errorMessage = nil
+            } catch RepositoryError.unauthorized {
+                clearLocalSession()
+            } catch {
+                if let currentIndex = books.firstIndex(where: { $0.id == bookId }) {
+                    books[currentIndex].currentPage = previousCurrent
+                    books[currentIndex].totalPages = previousTotal
+                    LibraryCacheStore.saveBooks(books)
+                }
+                errorMessage = "Erro ao atualizar progresso no servidor: \(error.localizedDescription)"
+            }
+            pendingBookMutations = max(0, pendingBookMutations - 1)
+        }
+    }
+
     func removeBook(bookId: String) {
         guard let originalIndex = books.firstIndex(where: { $0.id == bookId }) else { return }
         let removedBook = books.remove(at: originalIndex)
