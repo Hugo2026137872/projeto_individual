@@ -302,7 +302,7 @@ struct BarcodeImageTabView: View {
                         VStack(spacing: 12) {
                             Image(systemName: "barcode.viewfinder")
                                 .font(.system(size: 64))
-                                .foregroundColor(.green)
+                                .foregroundColor(.bookNestAccent)
                             Text("Insere uma imagem com código de barras")
                                 .font(.headline)
                                 .multilineTextAlignment(.center)
@@ -325,13 +325,13 @@ struct BarcodeImageTabView: View {
                     if let detectedISBN {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.green)
+                                .foregroundColor(.bookNestAccent)
                             Text("ISBN detetado: \(detectedISBN)")
                                 .font(.subheadline.bold())
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity)
-                        .background(Color.green.opacity(0.1))
+                        .background(Color.bookNestAccent.opacity(0.1))
                         .cornerRadius(10)
                     }
 
@@ -359,7 +359,7 @@ struct BarcodeImageTabView: View {
                                 .padding()
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.green)
+                        .tint(.bookNestButtonTint)
                         .disabled(isProcessing)
 
                         Button {
@@ -371,7 +371,7 @@ struct BarcodeImageTabView: View {
                                 .padding()
                         }
                         .buttonStyle(.bordered)
-                        .tint(.green)
+                        .tint(.bookNestAccent)
                         .disabled(isProcessing)
 
                         Button {
@@ -383,7 +383,7 @@ struct BarcodeImageTabView: View {
                                 .padding()
                         }
                         .buttonStyle(.bordered)
-                        .tint(.green)
+                        .tint(.bookNestAccent)
                         .disabled(isProcessing)
                     }
                 }

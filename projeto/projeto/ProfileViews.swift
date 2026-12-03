@@ -117,7 +117,7 @@ struct PerfilView: View {
                                     .stroke(Color.gray.opacity(0.2), lineWidth: 5)
                                 Circle()
                                     .trim(from: 0, to: stats.goalProgress(target: annualGoal))
-                                    .stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                                    .stroke(Color.bookNestAccent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                 Text("\(Int((stats.goalProgress(target: annualGoal) * 100).rounded()))%")
                                     .font(.caption2.bold())
@@ -223,7 +223,7 @@ struct ReadingStatsView: View {
                                 .stroke(Color.gray.opacity(0.2), lineWidth: 10)
                             Circle()
                                 .trim(from: 0, to: stats.goalProgress(target: annualGoal))
-                                .stroke(Color.green, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                                .stroke(Color.bookNestAccent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             VStack(spacing: 2) {
                                 Text("\(stats.readCount)/\(annualGoal)")
@@ -239,7 +239,7 @@ struct ReadingStatsView: View {
                             if stats.readCount >= annualGoal {
                                 Text("Meta atingida! Parabéns!")
                                     .font(.subheadline.bold())
-                                    .foregroundColor(.green)
+                                    .foregroundColor(.bookNestAccent)
                             } else {
                                 Text("Faltam \(annualGoal - stats.readCount) livro(s) para atingir a meta.")
                                     .font(.subheadline)
@@ -263,7 +263,7 @@ struct ReadingStatsView: View {
                                         goalText = "\(annualGoal)"
                                     }
                                     .font(.subheadline.bold())
-                                    .foregroundColor(.green)
+                                    .foregroundColor(.bookNestAccent)
                                 }
                             }
                         }
@@ -274,8 +274,8 @@ struct ReadingStatsView: View {
                 .cornerRadius(14)
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    statCard(title: "Total de livros", value: "\(stats.totalBooks)", icon: "books.vertical.fill", color: .green)
-                    statCard(title: "Lidos", value: "\(stats.readCount)", icon: "checkmark.circle.fill", color: .green)
+                    statCard(title: "Total de livros", value: "\(stats.totalBooks)", icon: "books.vertical.fill", color: .bookNestAccent)
+                    statCard(title: "Lidos", value: "\(stats.readCount)", icon: "checkmark.circle.fill", color: .bookNestAccent)
                     statCard(title: "A ler", value: "\(stats.readingCount)", icon: "book.fill", color: .blue)
                     statCard(
                         title: "Avaliação média",
@@ -397,7 +397,7 @@ struct ReadingStatsView: View {
         switch status {
         case .interested: return .orange
         case .reading: return .blue
-        case .read: return .green
+        case .read: return .bookNestAccent
         case .dropped: return .gray
         }
     }
@@ -505,7 +505,7 @@ struct SettingsView: View {
                 if let connectionStatus {
                     Text(connectionStatus)
                         .font(.footnote)
-                        .foregroundColor(connectionStatus.contains("Ligado") ? .green : .red)
+                        .foregroundColor(connectionStatus.contains("Ligado") ? .bookNestAccent : .red)
                 }
             }
         }
