@@ -62,7 +62,8 @@ class OpenLibraryService {
                 coverURL = URL(string: mediumCover)
             }
 
-            return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL, source: "Open Library")
+            let totalPages = (bookData["number_of_pages"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+            return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL, source: "Open Library", totalPages: totalPages)
         }
 
         // 2. Open Library direct Edition endpoint (/isbn/{isbn}.json)
@@ -82,7 +83,8 @@ class OpenLibraryService {
                 authors: resolvedAuthors.isEmpty ? ["Autor Desconhecido"] : resolvedAuthors,
                 isbn: parsed.book.isbn,
                 coverURL: parsed.book.coverURL,
-                source: "Open Library"
+                source: "Open Library",
+                totalPages: parsed.book.totalPages
             )
         }
 
@@ -283,7 +285,25 @@ class OpenLibraryService {
 
         let authors = cleanedCreators.isEmpty ? ["Autor Desconhecido"] : cleanedCreators
         let coverURL = delegate.coverURLString.flatMap { URL(string: $0) }
-        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: coverURL, source: source)
+        let totalPages = Self.parsePageCount(from: delegate.formats)
+        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: coverURL, source: source, totalPages: totalPages)
+    }
+
+    static func parsePageCount(from formats: [String]) -> Int? {
+        let pattern = #"(\d+)\s*(?:,\s*\[\d+\]\s*)?p(?:\.|ágs?\.?|áginas?)?(?:\s|,|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        for format in formats {
+            let range = NSRange(format.startIndex..<format.endIndex, in: format)
+            if let match = regex.firstMatch(in: format, options: [], range: range),
+               let numRange = Range(match.range(at: 1), in: format),
+               let pages = Int(format[numRange]),
+               (1...20000).contains(pages) {
+                return pages
+            }
+        }
+        return nil
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {
@@ -309,7 +329,8 @@ class OpenLibraryService {
             coverURL = URL(string: "https://covers.openlibrary.org/b/id/\(firstCover)-M.jpg")
         }
 
-        let book = Book(id: isbn, title: title, authors: authors, isbn: isbn, coverURL: coverURL, source: "Open Library")
+        let totalPages = (json["number_of_pages"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        let book = Book(id: isbn, title: title, authors: authors, isbn: isbn, coverURL: coverURL, source: "Open Library", totalPages: totalPages)
         return (book, authors, authorKeys)
     }
 
@@ -423,7 +444,8 @@ class OpenLibraryService {
                     coverURL = URL(string: "https://covers.openlibrary.org/b/id/\(coverId)-M.jpg")
                 }
 
-                return Book(id: firstIsbn, title: title, authors: authors, isbn: isbns.first ?? "", coverURL: coverURL, source: "Open Library")
+                let totalPages = (doc["number_of_pages_median"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+                return Book(id: firstIsbn, title: title, authors: authors, isbn: isbns.first ?? "", coverURL: coverURL, source: "Open Library", totalPages: totalPages)
             }
         }
         return []
@@ -433,6 +455,7 @@ class OpenLibraryService {
 private final class BNPDublinCoreXMLParser: NSObject, XMLParserDelegate {
     var titles: [String] = []
     var creators: [String] = []
+    var formats: [String] = []
     var coverURLString: String? = nil
     var hasError = false
 
@@ -478,6 +501,8 @@ private final class BNPDublinCoreXMLParser: NSObject, XMLParserDelegate {
                 if !alreadyExists {
                     creators.append(trimmed)
                 }
+            } else if name == "format" {
+                formats.append(trimmed)
             } else if name == "identifier", coverURLString == nil {
                 let lower = trimmed.lowercased()
                 if lower.hasPrefix("http"), lower.contains("imagesbn") || lower.contains("winlibimg") {

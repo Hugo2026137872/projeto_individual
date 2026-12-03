@@ -433,6 +433,20 @@ test("BookNest API edge cases & bug regressions", async () => {
     assert.equal(allBooks.length, 1);
     assert.equal(allBooks[0].source, "Biblioteca Nacional de Portugal");
 
+    // 4.5 PATCH /api/books/:bookId updates currentPage and totalPages
+    const progressRes = await fetch(`${baseURL}/books/${bnpBook.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ currentPage: 600, totalPages: 1198 })
+    });
+    assert.equal(progressRes.status, 200);
+    const updatedProgress = await progressRes.json();
+    assert.equal(updatedProgress.currentPage, 600);
+    assert.equal(updatedProgress.totalPages, 1198);
+
     // 5. Retrying POST /api/reviews with same id is idempotent (200, no duplicate)
     const reviewId = "11111111-1111-1111-1111-111111111111";
     const r1 = await fetch(`${baseURL}/reviews`, {

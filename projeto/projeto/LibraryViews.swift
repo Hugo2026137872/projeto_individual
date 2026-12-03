@@ -318,7 +318,7 @@ struct BibliotecaView: View {
 
                 Spacer()
 
-                Text(livro.status.rawValue)
+                Text(livro.statusBadgeText)
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -382,6 +382,9 @@ struct LibraryBookDetailView: View {
     var book: Book
     @State private var editingReview: Review? = nil
     @State private var showRemoveConfirmation = false
+    @State private var currentPageText: String = ""
+    @State private var totalPagesText: String = ""
+    @FocusState private var isPageFieldFocused: Bool
 
     var currentBook: Book {
         libraryManager.books.first(where: { $0.id == book.id }) ?? book
@@ -467,6 +470,10 @@ struct LibraryBookDetailView: View {
                     .cornerRadius(12)
                 }
 
+                if currentBook.status == .reading {
+                    readingProgressSection
+                }
+
                 VStack(spacing: 0) {
                     NavigationLink(destination: WriteReviewView(book: currentBook)) {
                         HStack {
@@ -531,6 +538,7 @@ struct LibraryBookDetailView: View {
             }
             .padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -539,6 +547,15 @@ struct LibraryBookDetailView: View {
                 }
                 .accessibilityLabel("Partilhar livro")
             }
+        }
+        .onAppear {
+            syncPageFields()
+        }
+        .onChange(of: currentBook.currentPage) { _ in
+            syncPageFields()
+        }
+        .onChange(of: currentBook.totalPages) { _ in
+            syncPageFields()
         }
         .task(id: book.id) {
             await libraryManager.refreshBookDetails(book: currentBook)
@@ -562,6 +579,86 @@ struct LibraryBookDetailView: View {
         case .read: return "checkmark.circle"
         case .dropped: return "xmark.circle"
         }
+    }
+
+    @ViewBuilder
+    private var readingProgressSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Progresso de leitura")
+                    .font(.headline)
+                Spacer()
+                if let pct = currentBook.readingProgressPercentage {
+                    Text("\(pct)%")
+                        .font(.subheadline.bold())
+                        .foregroundColor(.bookNestAccent)
+                }
+            }
+
+            if let pct = currentBook.readingProgressPercentage, let total = currentBook.totalPages {
+                ProgressView(value: Double(pct), total: 100)
+                    .tint(.bookNestAccent)
+                Text("Página \(currentBook.currentPage ?? 0) de \(total)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Página atual")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    TextField("0", text: $currentPageText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isPageFieldFocused)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Total de páginas")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    TextField("Ex: 320", text: $totalPagesText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isPageFieldFocused)
+                }
+            }
+
+            Button {
+                saveReadingProgress()
+            } label: {
+                Text("Guardar progresso")
+                    .font(.subheadline.bold())
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.bookNestButtonTint)
+        }
+        .padding()
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(12)
+    }
+
+    private func syncPageFields() {
+        currentPageText = currentBook.currentPage.map(String.init) ?? ""
+        totalPagesText = currentBook.totalPages.map(String.init) ?? ""
+    }
+
+    private func saveReadingProgress() {
+        let currentDigits = currentPageText.filter(\.isNumber)
+        let totalDigits = totalPagesText.filter(\.isNumber)
+        let parsedCurrent = currentDigits.isEmpty ? nil : Int(currentDigits)
+        let parsedTotal = totalDigits.isEmpty ? nil : Int(totalDigits)
+
+        libraryManager.updateReadingProgress(
+            for: currentBook.id,
+            currentPage: parsedCurrent,
+            totalPages: parsedTotal
+        )
+        Haptics.success()
+        isPageFieldFocused = false
     }
 }
 

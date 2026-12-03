@@ -175,7 +175,9 @@ function sanitizeBook(book) {
     coverURL: book.coverURL,
     status: book.status,
     userRating: book.userRating,
-    source: book.source ?? null
+    source: book.source ?? null,
+    currentPage: book.currentPage ?? null,
+    totalPages: book.totalPages ?? null
   };
 }
 
@@ -268,6 +270,12 @@ function normalizeBook(input, userId) {
   const source = typeof input.source === "string" && input.source.trim()
     ? input.source.trim()
     : null;
+  const totalPages = Number.isInteger(input.totalPages) && input.totalPages >= 1
+    ? input.totalPages
+    : null;
+  const currentPage = Number.isInteger(input.currentPage) && input.currentPage >= 0
+    ? (totalPages !== null ? Math.min(input.currentPage, totalPages) : input.currentPage)
+    : null;
 
   return {
     book: {
@@ -279,7 +287,9 @@ function normalizeBook(input, userId) {
       coverURL,
       status,
       userRating,
-      source
+      source,
+      currentPage,
+      totalPages
     }
   };
 }
@@ -548,6 +558,25 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
               return;
             }
             db.books[bookIndex].userRating = body.userRating;
+          }
+
+          if (body.totalPages !== undefined) {
+            if (body.totalPages !== null && (!Number.isInteger(body.totalPages) || body.totalPages < 1)) {
+              sendJSON(res, 400, { error: "totalPages must be null or an integer >= 1." });
+              return;
+            }
+            db.books[bookIndex].totalPages = body.totalPages;
+          }
+
+          if (body.currentPage !== undefined) {
+            if (body.currentPage !== null && (!Number.isInteger(body.currentPage) || body.currentPage < 0)) {
+              sendJSON(res, 400, { error: "currentPage must be null or an integer >= 0." });
+              return;
+            }
+            const maxPages = db.books[bookIndex].totalPages ?? null;
+            db.books[bookIndex].currentPage = body.currentPage !== null && maxPages !== null
+              ? Math.min(body.currentPage, maxPages)
+              : body.currentPage;
           }
 
           saveDatabase(dbPath, db);

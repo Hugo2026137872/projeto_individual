@@ -27,6 +27,24 @@ struct Book: Identifiable, Codable, Hashable {
     var status: ReadingStatus = .interested
     var userRating: Int? = nil
     var source: String? = nil
+    var currentPage: Int? = nil
+    var totalPages: Int? = nil
+
+    var readingProgressPercentage: Int? {
+        guard let total = totalPages, total > 0,
+              let current = currentPage, current >= 0 else {
+            return nil
+        }
+        let ratio = Double(current) / Double(total) * 100.0
+        return min(100, max(0, Int(ratio.rounded())))
+    }
+
+    var statusBadgeText: String {
+        if status == .reading, let pct = readingProgressPercentage {
+            return "A ler · \(pct)%"
+        }
+        return status.rawValue
+    }
 
     var displaySource: String {
         if let source {
