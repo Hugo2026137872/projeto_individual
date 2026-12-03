@@ -34,7 +34,7 @@ class OpenLibraryService {
             return olBook
         }
 
-        return await fetchBookFromGoogleBooks(isbn: cleanISBN)
+        return await fetchBookFromBNP(isbn: cleanISBN)
     }
 
     private func fetchBookFromOpenLibrary(isbn cleanISBN: String) async -> Book? {
@@ -114,13 +114,13 @@ class OpenLibraryService {
         }
 
         if Self.isISBNQuery(trimmed) {
-            if let googleBook = await fetchBookFromGoogleBooks(isbn: Self.normalizeISBN(trimmed)) {
-                return [googleBook]
+            if let bnpBook = await fetchBookFromBNP(isbn: Self.normalizeISBN(trimmed)) {
+                return [bnpBook]
             }
             return []
         }
 
-        return await searchBooksFromGoogleBooks(query: trimmed)
+        return []
     }
 
     private func searchOpenLibrary(query trimmed: String) async throws -> [Book] {
@@ -189,53 +189,31 @@ class OpenLibraryService {
 
         if Self.isISBNQuery(trimmed) {
             let cleanISBN = Self.normalizeISBN(trimmed)
-            if let googleBook = await fetchBookFromGoogleBooks(isbn: cleanISBN) {
+            if let bnpBook = await fetchBookFromBNP(isbn: cleanISBN) {
                 return BookSearchResult(
-                    books: [googleBook],
-                    infoNotice: "Livro encontrado no Google Books (edição não disponível na Open Library)."
+                    books: [bnpBook],
+                    infoNotice: "Livro encontrado na Biblioteca Nacional de Portugal (edição não disponível na Open Library)."
                 )
             }
             return BookSearchResult(
                 books: [],
-                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Google Books. Pesquisa pelo título ou autor do livro."
-            )
-        }
-
-        let googleBooks = await searchBooksFromGoogleBooks(query: trimmed)
-        if !googleBooks.isEmpty {
-            return BookSearchResult(
-                books: googleBooks,
-                infoNotice: "Resultados obtidos via Google Books (sem resultados na Open Library)."
+                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem na Biblioteca Nacional de Portugal. Pesquisa pelo título ou autor do livro."
             )
         }
 
         return BookSearchResult(books: [], infoNotice: nil)
     }
 
-    // MARK: - Google Books Fallback API
+    // MARK: - Biblioteca Nacional de Portugal (BNP / PORBASE) Fallback API
 
-    private static func googleBooksAPIKeyQuerySuffix() -> String {
-        let envKey = ProcessInfo.processInfo.environment["GOOGLE_BOOKS_API_KEY"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let plistKey = (Bundle.main.object(forInfoDictionaryKey: "GOOGLE_BOOKS_API_KEY") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let rawKey = !envKey.isEmpty ? envKey : plistKey
-        guard !rawKey.isEmpty,
-              let encoded = rawKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-            return ""
-        }
-        return "&key=\(encoded)"
-    }
-
-    private func fetchBookFromGoogleBooks(isbn cleanISBN: String) async -> Book? {
+    private func fetchBookFromBNP(isbn cleanISBN: String) async -> Book? {
         guard let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
             return nil
         }
 
-        let keySuffix = Self.googleBooksAPIKeyQuerySuffix()
         let urls = [
-            "https://www.googleapis.com/books/v1/volumes?q=isbn:\(encoded)&maxResults=5\(keySuffix)",
-            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&maxResults=5\(keySuffix)"
+            "https://urn.bnportugal.gov.pt/isbn/dc/xml?id=\(encoded)",
+            "https://urn.porbase.org/isbn/dc/xml?id=\(encoded)"
         ]
 
         for urlString in urls {
@@ -243,7 +221,7 @@ class OpenLibraryService {
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   let httpResponse = response as? HTTPURLResponse,
                   (200..<300).contains(httpResponse.statusCode),
-                  let book = Self.parseGoogleBooksJSON(from: data, fallbackISBN: cleanISBN).first else {
+                  let book = Self.parseBNPDublinCoreXML(from: data, isbn: cleanISBN) else {
                 continue
             }
             return book
@@ -252,102 +230,23 @@ class OpenLibraryService {
         return nil
     }
 
-    private func searchBooksFromGoogleBooks(query: String) async -> [Book] {
-        let cleanedQuery = query
-            .split(whereSeparator: \.isWhitespace)
-            .filter { !$0.lowercased().hasPrefix("subject:") }
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !cleanedQuery.isEmpty,
-              let encoded = cleanedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-            return []
+    static func parseBNPDublinCoreXML(from data: Data, isbn: String) -> Book? {
+        let delegate = BNPDublinCoreXMLParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        let ok = parser.parse()
+        guard ok, !delegate.hasError, let rawTitle = delegate.titles.first else {
+            return nil
         }
 
-        let keySuffix = Self.googleBooksAPIKeyQuerySuffix()
-        let urls = [
-            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&langRestrict=pt&maxResults=15\(keySuffix)",
-            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&maxResults=15\(keySuffix)"
-        ]
-
-        for urlString in urls {
-            guard let url = URL(string: urlString),
-                  let (data, response) = try? await URLSession.shared.data(from: url),
-                  let httpResponse = response as? HTTPURLResponse,
-                  (200..<300).contains(httpResponse.statusCode) else {
-                continue
-            }
-            let books = Self.parseGoogleBooksJSON(from: data, fallbackISBN: nil)
-            if !books.isEmpty {
-                return books
-            }
+        var cleanedTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanedTitle.hasSuffix("/") {
+            cleanedTitle = String(cleanedTitle.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        guard !cleanedTitle.isEmpty else { return nil }
 
-        return []
-    }
-
-    static func parseGoogleBooksJSON(from data: Data, fallbackISBN: String? = nil) -> [Book] {
-        guard let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-              let items = json["items"] as? [[String: Any]] else {
-            return []
-        }
-
-        return items.compactMap { item in
-            guard let volumeInfo = item["volumeInfo"] as? [String: Any],
-                  let rawTitle = volumeInfo["title"] as? String else {
-                return nil
-            }
-            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { return nil }
-
-            let rawAuthors = (volumeInfo["authors"] as? [String] ?? [])
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            let authors = rawAuthors.isEmpty ? ["Autor Desconhecido"] : rawAuthors
-
-            var isbn13 = ""
-            var isbn10 = ""
-            if let identifiers = volumeInfo["industryIdentifiers"] as? [[String: Any]] {
-                for entry in identifiers {
-                    guard let type = entry["type"] as? String,
-                          let identifier = entry["identifier"] as? String else {
-                        continue
-                    }
-                    let normalized = Self.normalizeISBN(identifier)
-                    if type == "ISBN_13", isbn13.isEmpty, !normalized.isEmpty {
-                        isbn13 = normalized
-                    } else if type == "ISBN_10", isbn10.isEmpty, !normalized.isEmpty {
-                        isbn10 = normalized
-                    }
-                }
-            }
-            let extractedISBN = !isbn13.isEmpty ? isbn13 : isbn10
-            let isbn = !extractedISBN.isEmpty ? extractedISBN : (fallbackISBN ?? "")
-
-            let id: String
-            if let fallbackISBN, !fallbackISBN.isEmpty {
-                id = fallbackISBN
-            } else if !extractedISBN.isEmpty {
-                id = extractedISBN
-            } else if let volumeId = item["id"] as? String, !volumeId.isEmpty {
-                id = "gbooks-\(volumeId)"
-            } else {
-                id = UUID().uuidString
-            }
-
-            var coverURL: URL? = nil
-            if let imageLinks = volumeInfo["imageLinks"] as? [String: Any] {
-                let rawCover = (imageLinks["thumbnail"] as? String) ?? (imageLinks["smallThumbnail"] as? String)
-                if let rawCover, !rawCover.isEmpty {
-                    let secureCover = rawCover.hasPrefix("http://")
-                        ? "https://" + rawCover.dropFirst("http://".count)
-                        : rawCover
-                    coverURL = URL(string: secureCover)
-                }
-            }
-
-            return Book(id: id, title: title, authors: authors, isbn: isbn, coverURL: coverURL)
-        }
+        let authors = delegate.creators.isEmpty ? ["Autor Desconhecido"] : delegate.creators
+        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: nil)
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {
@@ -491,5 +390,59 @@ class OpenLibraryService {
             }
         }
         return []
+    }
+}
+
+private final class BNPDublinCoreXMLParser: NSObject, XMLParserDelegate {
+    var titles: [String] = []
+    var creators: [String] = []
+    var hasError = false
+
+    private var currentElement = ""
+    private var currentText = ""
+
+    private static func localName(_ elementName: String) -> String {
+        (elementName.split(separator: ":").last.map(String.init) ?? elementName).lowercased()
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        let name = Self.localName(elementName)
+        if name == "error" {
+            hasError = true
+        }
+        currentElement = name
+        currentText = ""
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        currentText += string
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didEndElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?
+    ) {
+        let name = Self.localName(elementName)
+        let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            if name == "title" {
+                titles.append(trimmed)
+            } else if name == "creator" {
+                let alreadyExists = creators.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+                if !alreadyExists {
+                    creators.append(trimmed)
+                }
+            }
+        }
+        currentElement = ""
+        currentText = ""
     }
 }

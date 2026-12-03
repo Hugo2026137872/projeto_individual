@@ -224,74 +224,43 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
     }
 
-    func testGoogleBooksJSONParsing() {
-        let jsonWithISBN = """
-        {
-          "totalItems": 1,
-          "items": [
-            {
-              "id": "abc123",
-              "volumeInfo": {
-                "title": "A Piada Infinita",
-                "authors": ["David Foster Wallace"],
-                "industryIdentifiers": [
-                  { "type": "ISBN_10", "identifier": "9897223456" },
-                  { "type": "ISBN_13", "identifier": "978-989-722-345-7" }
-                ],
-                "imageLinks": {
-                  "thumbnail": "http://books.google.com/books/content?id=abc123&printsec=frontcover&img=1&zoom=1"
-                }
-              }
-            }
-          ]
-        }
+    func testBNPDublinCoreXMLParsing() {
+        let validXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+                   xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>A Piada Infinita /</dc:title>
+          <dc:creator>Wallace, David Foster</dc:creator>
+        </oai_dc:dc>
         """.data(using: .utf8)!
 
-        let parsedWithISBN = OpenLibraryService.parseGoogleBooksJSON(from: jsonWithISBN)
-        XCTAssertEqual(parsedWithISBN.count, 1)
-        XCTAssertEqual(parsedWithISBN.first?.id, "9789897223457")
-        XCTAssertEqual(parsedWithISBN.first?.isbn, "9789897223457")
-        XCTAssertEqual(parsedWithISBN.first?.title, "A Piada Infinita")
-        XCTAssertEqual(parsedWithISBN.first?.authors, ["David Foster Wallace"])
-        XCTAssertEqual(
-            parsedWithISBN.first?.coverURL?.absoluteString,
-            "https://books.google.com/books/content?id=abc123&printsec=frontcover&img=1&zoom=1"
-        )
+        let parsed = OpenLibraryService.parseBNPDublinCoreXML(from: validXML, isbn: "9789895821402")
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.id, "9789895821402")
+        XCTAssertEqual(parsed?.isbn, "9789895821402")
+        XCTAssertEqual(parsed?.title, "A Piada Infinita")
+        XCTAssertEqual(parsed?.authors, ["Wallace, David Foster"])
+        XCTAssertNil(parsed?.coverURL)
 
-        let jsonWithoutAuthorOrISBN = """
-        {
-          "totalItems": 1,
-          "items": [
-            {
-              "id": "vol123",
-              "volumeInfo": {
-                "title": "Livro Sem Autor"
-              }
-            }
-          ]
-        }
+        let noCreatorXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <dc>
+          <title>Livro Sem Autor</title>
+        </dc>
         """.data(using: .utf8)!
 
-        let parsedWithoutISBN = OpenLibraryService.parseGoogleBooksJSON(from: jsonWithoutAuthorOrISBN, fallbackISBN: nil)
-        XCTAssertEqual(parsedWithoutISBN.count, 1)
-        XCTAssertEqual(parsedWithoutISBN.first?.id, "gbooks-vol123")
-        XCTAssertEqual(parsedWithoutISBN.first?.isbn, "")
-        XCTAssertEqual(parsedWithoutISBN.first?.authors, ["Autor Desconhecido"])
+        let parsedNoCreator = OpenLibraryService.parseBNPDublinCoreXML(from: noCreatorXML, isbn: "9789720000001")
+        XCTAssertNotNil(parsedNoCreator)
+        XCTAssertEqual(parsedNoCreator?.authors, ["Autor Desconhecido"])
 
-        let emptyJSON = """
-        {
-          "totalItems": 0,
-          "items": []
-        }
+        let errorXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <error>ISBN not found</error>
         """.data(using: .utf8)!
-        XCTAssertTrue(OpenLibraryService.parseGoogleBooksJSON(from: emptyJSON).isEmpty)
+        XCTAssertNil(OpenLibraryService.parseBNPDublinCoreXML(from: errorXML, isbn: "9789895821402"))
 
-        let missingItemsJSON = """
-        {
-          "totalItems": 0
-        }
-        """.data(using: .utf8)!
-        XCTAssertTrue(OpenLibraryService.parseGoogleBooksJSON(from: missingItemsJSON).isEmpty)
+        let invalidXML = Data("not xml".utf8)
+        XCTAssertNil(OpenLibraryService.parseBNPDublinCoreXML(from: invalidXML, isbn: "9789895821402"))
     }
 
     func testBarcodeImageReaderExtractBestISBN() {
