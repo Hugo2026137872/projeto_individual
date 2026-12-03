@@ -181,3 +181,68 @@ struct AuthView: View {
         isSubmitting = false
     }
 }
+
+struct BookCoverView: View {
+    let url: URL?
+    let width: CGFloat?
+    let height: CGFloat
+    var cornerRadius: CGFloat = 8
+    var contentMode: ContentMode = .fill
+
+    private var placeholderWidth: CGFloat {
+        width ?? (height * 0.67)
+    }
+
+    private var isCompact: Bool {
+        placeholderWidth < 75
+    }
+
+    var body: some View {
+        Group {
+            if let url {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: contentMode)
+                    case .failure:
+                        noCoverPlaceholder
+                    case .empty:
+                        ZStack {
+                            Color.gray.opacity(0.2)
+                            ProgressView()
+                        }
+                        .frame(width: placeholderWidth, height: height)
+                    @unknown default:
+                        noCoverPlaceholder
+                    }
+                }
+            } else {
+                noCoverPlaceholder
+            }
+        }
+        .frame(width: width, height: height)
+        .cornerRadius(cornerRadius)
+        .clipped()
+    }
+
+    private var noCoverPlaceholder: some View {
+        ZStack {
+            Color(UIColor.secondarySystemBackground)
+            VStack(spacing: isCompact ? 3 : 6) {
+                Image(systemName: "book.closed")
+                    .font(isCompact ? .caption : .title3)
+                    .foregroundColor(.secondary)
+                Text("SEM CAPA DISPONÍVEL")
+                    .font(.system(size: isCompact ? 7 : 10, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, isCompact ? 3 : 8)
+            }
+        }
+        .frame(width: placeholderWidth, height: height)
+    }
+}

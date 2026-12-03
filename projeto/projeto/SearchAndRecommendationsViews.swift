@@ -186,14 +186,7 @@ struct PesquisaRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            AsyncImage(url: livro.coverURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Rectangle().fill(Color.gray.opacity(0.3))
-            }
-            .frame(width: 60, height: 90)
-            .cornerRadius(8)
-            .clipped()
+            BookCoverView(url: livro.coverURL, width: 60, height: 90, cornerRadius: 8)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(livro.title)
@@ -280,14 +273,7 @@ struct RecomendacoesView: View {
                         ForEach(recomendacoes) { item in
                             NavigationLink(value: item.book) {
                                 HStack(alignment: .top, spacing: 12) {
-                                    AsyncImage(url: item.book.coverURL) { image in
-                                        image.resizable().scaledToFill()
-                                    } placeholder: {
-                                        Rectangle().fill(Color.gray.opacity(0.3))
-                                    }
-                                    .frame(width: 55, height: 85)
-                                    .cornerRadius(8)
-                                    .clipped()
+                                    BookCoverView(url: item.book.coverURL, width: 55, height: 85, cornerRadius: 8)
 
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.book.title)
