@@ -48,8 +48,8 @@ npm test
 - `GET /api/health` — Server status and item counts (public)
 - `GET /api/books` — List authenticated user's saved books
 - `GET /api/books/:bookId` — Fetch a single saved book from the user's library
-- `POST /api/books` — Add a book (`Book` JSON) to the user's library
-- `PATCH /api/books/:bookId` — Update `status` and/or `userRating`
+- `POST /api/books` — Add a book (`Book` JSON, preserving `source`, `currentPage`, and `totalPages`, deduplicating by `id`/ISBN) to the user's library
+- `PATCH /api/books/:bookId` — Update `status`, `userRating`, `currentPage`, and/or `totalPages`
 - `DELETE /api/books/:bookId` — Remove a book from the user's library
 - `GET /api/reviews` — List sanitized reviews with `isMine` (optional `?bookId=...`, `?title=...`, `?username=...`, or `?mine=true`)
 - `POST /api/reviews` — Create a review as the authenticated user and update the book's `userRating`

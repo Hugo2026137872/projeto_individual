@@ -48,6 +48,7 @@ projeto_individual/
 - **Leitor de ISBN e Códigos de Barras (`Código`):** Adiciona livros manualmente por ISBN, lê códigos EAN-13/EAN-8 com a câmara via VisionKit (`DataScannerViewController`), ou utiliza a aba **Código** (`BarcodeImageTabView`) para escolher/colar uma imagem (Fotos, Ficheiros ou Área de Transferência) e abrir diretamente o livro.
 - **Biblioteca (`Biblioteca`):**
   - Barra de pesquisa sempre visível (título, autor ou ISBN), filtros por estado (`Todos`, `Com interesse`, `A ler`, `Lido`, `Desisti de ler`) e ordenação (`Mais recentes`, `Título (A–Z)`, `Autor (A–Z)`, `Melhor avaliação`, `Estado de leitura`).
+  - **Progresso de leitura (`A ler · X%`):** Enquanto um livro está no estado **A ler**, o utilizador pode registar a página atual; o total de páginas (`totalPages`) é obtido automaticamente uma única vez da Open Library (`number_of_pages` / `number_of_pages_median` via `fields`) ou da BNP/PORBASE (`<dc:format>`) e guardado no servidor, apresentando a percentagem junto ao estado na lista da biblioteca.
   - Ações de deslize (*swipe actions* para marcar como lido ou remover com confirmação) e menu de contexto por pressão longa (alterar estado, partilhar ou remover).
 - **Cache Local e de Capas:**
   - **Cache da Biblioteca (`LibraryCacheStore`):** Carregamento imediato a partir de `UserDefaults` no arranque e TTL de 5 minutos em memória para evitar pedidos repetidos ao servidor ao mudar de aba (*pull-to-refresh* força sincronização).
@@ -55,7 +56,7 @@ projeto_individual/
 - **Avaliações, Críticas e Partilha:** Consulta críticas da comunidade entre diferentes edições (associadas por `bookId` ou título normalizado), cria, edita ou apaga as tuas avaliações de 1–5★ e partilha livros ou críticas através do `ShareLink` nativo.
 - **Perfil, Estatísticas e Cópias de Segurança (`Perfil`):**
   - **Meta Anual e Gráficos (`ReadingStatsView`):** Meta anual editável por campo numérico com anel de progresso, cartões de resumo e gráficos **Swift Charts** (`BarMark`) por estado de leitura e distribuição de estrelas.
-  - **Exportação e Importação (`DataManagementView`):** Exporta a biblioteca para **CSV** ou **JSON** (`.fileExporter`), importa ficheiros **CSV** ou **JSON** ignorando duplicados automaticamente (`.fileImporter`), sincroniza manualmente ou limpa a cache local.
+  - **Exportação e Importação (`DataManagementView`):** Exporta a biblioteca para **CSV** ou **JSON** (`.fileExporter`), importa ficheiros **CSV** ou **JSON** ignorando duplicados automaticamente (`.fileImporter`) e preservando `source`, `currentPage` e `totalPages`, sincroniza manualmente ou limpa a cache local.
 - **Conformidade com as Apple HIG:** `AccentColor` adaptativa para Modo Claro e Modo Escuro (`#1E7E3E` / `#5CE08E`), contraste acessível, Dynamic Type (`@ScaledMetric`), suporte para VoiceOver, feedback tátil (`Haptics`), confirmações em ações destrutivas e fecho interativo do teclado ao deslocar listas.
 
 ---
@@ -152,8 +153,8 @@ Variáveis de ambiente opcionais: `PORT` (predefinição `3000`), `HOST` (predef
 | `GET` | `/api/auth/me` | Bearer | Obtém o perfil do utilizador autenticado |
 | `GET` | `/api/books` | Bearer | Lista a biblioteca do utilizador autenticado |
 | `GET` | `/api/books/:bookId` | Bearer | Obtém um livro específico da biblioteca do utilizador |
-| `POST` | `/api/books` | Bearer | Adiciona um livro à biblioteca (preserva `source`, deduplica por `id`/ISBN) |
-| `PATCH` | `/api/books/:bookId` | Bearer | Atualiza `status` e/ou `userRating` |
+| `POST` | `/api/books` | Bearer | Adiciona um livro à biblioteca (preserva `source`, `currentPage`, `totalPages` e deduplica por `id`/ISBN) |
+| `PATCH` | `/api/books/:bookId` | Bearer | Atualiza `status`, `userRating`, `currentPage` e/ou `totalPages` |
 | `DELETE` | `/api/books/:bookId` | Bearer | Remove um livro da biblioteca |
 | `GET` | `/api/reviews` | Bearer | Lista avaliações (`?bookId=`, `?title=`, `?username=`, `?mine=true`) |
 | `POST` | `/api/reviews` | Bearer | Cria uma avaliação (idempotente por `id`) e sincroniza `userRating` |
