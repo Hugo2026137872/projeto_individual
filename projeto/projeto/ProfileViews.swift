@@ -856,7 +856,7 @@ enum LibraryExporter {
     }
 
     static func makeCSV(books: [Book]) -> String {
-        var rows = ["id,title,authors,isbn,status,userRating,coverURL"]
+        var rows = ["id,title,authors,isbn,status,userRating,coverURL,source,currentPage,totalPages"]
         for book in books {
             let fields = [
                 book.id,
@@ -865,7 +865,10 @@ enum LibraryExporter {
                 book.isbn,
                 book.status.rawValue,
                 book.userRating.map(String.init) ?? "",
-                book.coverURL?.absoluteString ?? ""
+                book.coverURL?.absoluteString ?? "",
+                book.source ?? "",
+                book.currentPage.map(String.init) ?? "",
+                book.totalPages.map(String.init) ?? ""
             ]
             rows.append(fields.map(escapeCSVField).joined(separator: ","))
         }
@@ -1020,6 +1023,15 @@ enum LibraryImporter {
             let rawCover = value(at: "coverurl")
             let coverURL = rawCover.isEmpty ? nil : URL(string: rawCover)
 
+            let rawSource = value(at: "source")
+            let source = rawSource.isEmpty ? nil : rawSource
+
+            let rawCurrentPage = value(at: "currentpage")
+            let currentPage = Int(rawCurrentPage).flatMap { $0 >= 0 ? $0 : nil }
+
+            let rawTotalPages = value(at: "totalpages")
+            let totalPages = Int(rawTotalPages).flatMap { $0 > 0 ? $0 : nil }
+
             parsedBooks.append(
                 Book(
                     id: id,
@@ -1028,7 +1040,10 @@ enum LibraryImporter {
                     isbn: isbn,
                     coverURL: coverURL,
                     status: status,
-                    userRating: userRating
+                    userRating: userRating,
+                    source: source,
+                    currentPage: currentPage,
+                    totalPages: totalPages
                 )
             )
         }

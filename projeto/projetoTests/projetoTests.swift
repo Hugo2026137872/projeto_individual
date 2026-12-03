@@ -463,7 +463,7 @@ final class projetoTests: XCTestCase {
         ]
 
         let csv = LibraryExporter.makeCSV(books: books)
-        XCTAssertTrue(csv.contains("id,title,authors,isbn,status,userRating,coverURL"))
+        XCTAssertTrue(csv.contains("id,title,authors,isbn,status,userRating,coverURL,source,currentPage,totalPages"))
         XCTAssertTrue(csv.contains("\"Livro, \"\"Especial\"\"\""))
         XCTAssertTrue(csv.contains("Autor A; Autor B"))
 
@@ -485,7 +485,10 @@ final class projetoTests: XCTestCase {
                 isbn: "9789895821402",
                 coverURL: URL(string: "https://example.com/cover.jpg"),
                 status: .reading,
-                userRating: 5
+                userRating: 5,
+                source: "Biblioteca Nacional de Portugal",
+                currentPage: 450,
+                totalPages: 1198
             )
         ]
 
@@ -498,6 +501,9 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(importedFromCSV.first?.status, .reading)
         XCTAssertEqual(importedFromCSV.first?.userRating, 5)
         XCTAssertEqual(importedFromCSV.first?.coverURL?.absoluteString, "https://example.com/cover.jpg")
+        XCTAssertEqual(importedFromCSV.first?.source, "Biblioteca Nacional de Portugal")
+        XCTAssertEqual(importedFromCSV.first?.currentPage, 450)
+        XCTAssertEqual(importedFromCSV.first?.totalPages, 1198)
 
         let jsonData = try LibraryExporter.makeJSONData(books: books, reviews: [], userName: "Hugo")
         let importedFromJSON = try LibraryImporter.parse(data: jsonData, fileExtension: "json")

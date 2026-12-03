@@ -299,8 +299,10 @@
       ],
       "isbn": "9781782808084",
       "coverURL": "https://covers.openlibrary.org/b/id/13824057-M.jpg",
-      "status": "Com interesse",
-      "userRating": null
+      "status": "A ler",
+      "userRating": null,
+      "totalPages": 144,
+      "currentPage": 5
     },
     {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
@@ -312,7 +314,9 @@
       "isbn": "9789895821402",
       "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
       "status": "A ler",
-      "userRating": 4
+      "userRating": 4,
+      "totalPages": 1198,
+      "currentPage": 400
     },
     {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
