@@ -461,6 +461,7 @@ struct ScanContainerView: View {
     @State private var scannedISBN: String?
     @State private var manualISBN: String = ""
     @State private var isFetching = false
+    @State private var fetchStatusMessage = "A pesquisar livro..."
     @State private var foundBook: Book?
     @State private var searchError: String? = nil
 
@@ -550,7 +551,7 @@ struct ScanContainerView: View {
             }
             .overlay {
                 if isFetching {
-                    ProgressView("A pesquisar livro...")
+                    ProgressView(fetchStatusMessage)
                         .padding()
                         .background(Color(UIColor.systemBackground).opacity(0.9))
                         .cornerRadius(10)
@@ -562,9 +563,12 @@ struct ScanContainerView: View {
     @MainActor
     func fetchBookData(isbn: String) async {
         isFetching = true
+        fetchStatusMessage = "A pesquisar livro..."
         searchError = nil
         do {
-            let book = try await openLibraryService.fetchBookBy(isbn: isbn)
+            let book = try await openLibraryService.fetchBookBy(isbn: isbn) { status in
+                fetchStatusMessage = status
+            }
             if let book {
                 foundBook = book
             } else {
