@@ -2,6 +2,12 @@ import Foundation
 import Combine
 import SwiftUI
 
+struct LibraryImportSummary {
+    let importedCount: Int
+    let skippedCount: Int
+    let failedCount: Int
+}
+
 // MARK: - User Library Manager
 @MainActor
 class LibraryManager: ObservableObject {
@@ -243,6 +249,43 @@ class LibraryManager: ObservableObject {
             errorMessage = "Erro ao guardar livro no servidor: \(error.localizedDescription)"
             return false
         }
+    }
+
+    func importBooks(_ importedBooks: [Book]) async -> LibraryImportSummary {
+        var existingIDs = Set(books.map(\.id))
+        var existingISBNs = Set(
+            books.map { OpenLibraryService.normalizeISBN($0.isbn) }
+                .filter { !$0.isEmpty }
+        )
+
+        var importedCount = 0
+        var skippedCount = 0
+        var failedCount = 0
+
+        for book in importedBooks {
+            let cleanISBN = OpenLibraryService.normalizeISBN(book.isbn)
+            if existingIDs.contains(book.id) || (!cleanISBN.isEmpty && existingISBNs.contains(cleanISBN)) {
+                skippedCount += 1
+                continue
+            }
+
+            let ok = await addBook(book)
+            if ok {
+                importedCount += 1
+                existingIDs.insert(book.id)
+                if !cleanISBN.isEmpty {
+                    existingISBNs.insert(cleanISBN)
+                }
+            } else {
+                failedCount += 1
+            }
+        }
+
+        return LibraryImportSummary(
+            importedCount: importedCount,
+            skippedCount: skippedCount,
+            failedCount: failedCount
+        )
     }
 
     func updateStatus(for bookId: String, status: ReadingStatus) {

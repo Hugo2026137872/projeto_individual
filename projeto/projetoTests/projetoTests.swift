@@ -467,4 +467,40 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(decoded.books.count, 1)
         XCTAssertEqual(decoded.reviews.count, 1)
     }
+
+    func testLibraryImporterRoundTripCSVAndJSON() throws {
+        let books = [
+            Book(
+                id: "9789895821402",
+                title: "A Piada, \"Infinita\"",
+                authors: ["David Foster Wallace", "Tradutor Exemplo"],
+                isbn: "9789895821402",
+                coverURL: URL(string: "https://example.com/cover.jpg"),
+                status: .reading,
+                userRating: 5
+            )
+        ]
+
+        let csv = LibraryExporter.makeCSV(books: books)
+        let importedFromCSV = try LibraryImporter.parse(data: Data(csv.utf8), fileExtension: "csv")
+        XCTAssertEqual(importedFromCSV.count, 1)
+        XCTAssertEqual(importedFromCSV.first?.id, "9789895821402")
+        XCTAssertEqual(importedFromCSV.first?.title, "A Piada, \"Infinita\"")
+        XCTAssertEqual(importedFromCSV.first?.authors, ["David Foster Wallace", "Tradutor Exemplo"])
+        XCTAssertEqual(importedFromCSV.first?.status, .reading)
+        XCTAssertEqual(importedFromCSV.first?.userRating, 5)
+        XCTAssertEqual(importedFromCSV.first?.coverURL?.absoluteString, "https://example.com/cover.jpg")
+
+        let jsonData = try LibraryExporter.makeJSONData(books: books, reviews: [], userName: "Hugo")
+        let importedFromJSON = try LibraryImporter.parse(data: jsonData, fileExtension: "json")
+        XCTAssertEqual(importedFromJSON.count, 1)
+        XCTAssertEqual(importedFromJSON.first?.title, "A Piada, \"Infinita\"")
+
+        let rawBooksData = try JSONEncoder().encode(books)
+        let importedFromRawArray = try LibraryImporter.parse(data: rawBooksData, fileExtension: "json")
+        XCTAssertEqual(importedFromRawArray.count, 1)
+        XCTAssertEqual(importedFromRawArray.first?.id, "9789895821402")
+
+        XCTAssertThrowsError(try LibraryImporter.parse(data: Data("invalid".utf8), fileExtension: "json"))
+    }
 }
