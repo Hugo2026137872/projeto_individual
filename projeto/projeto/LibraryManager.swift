@@ -329,20 +329,25 @@ class LibraryManager: ObservableObject {
         }
     }
 
-    @discardableResult
-    func addBook(_ book: Book) async -> Bool {
+    func containsBook(_ book: Book) -> Bool {
         let cleanISBN = OpenLibraryService.normalizeISBN(book.isbn)
-        let alreadyExists = books.contains { existing in
+        return books.contains { existing in
             if existing.id == book.id { return true }
             let existingISBN = OpenLibraryService.normalizeISBN(existing.isbn)
             return !cleanISBN.isEmpty && !existingISBN.isEmpty && existingISBN == cleanISBN
         }
-        guard !alreadyExists else { return true }
+    }
+
+    @discardableResult
+    func addBook(_ book: Book) async -> Bool {
+        guard !containsBook(book) else { return true }
 
         var bookToSave = book
         if bookToSave.totalPages == nil {
             bookToSave.totalPages = await OpenLibraryService().fetchTotalPages(for: bookToSave)
         }
+
+        guard !containsBook(bookToSave) else { return true }
 
         books.append(bookToSave)
         pendingBookMutations += 1
@@ -372,7 +377,10 @@ class LibraryManager: ObservableObject {
         guard let pages = await OpenLibraryService().fetchTotalPages(for: book), pages > 0 else {
             return
         }
-        updateReadingProgress(for: bookId, currentPage: book.currentPage, totalPages: pages)
+        guard let latestBook = books.first(where: { $0.id == bookId }), latestBook.totalPages == nil else {
+            return
+        }
+        updateReadingProgress(for: bookId, currentPage: latestBook.currentPage, totalPages: pages)
     }
 
     func importBooks(_ importedBooks: [Book]) async -> LibraryImportSummary {

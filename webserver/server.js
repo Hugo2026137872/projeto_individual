@@ -566,6 +566,13 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
               return;
             }
             db.books[bookIndex].totalPages = body.totalPages;
+            if (
+              body.totalPages !== null &&
+              typeof db.books[bookIndex].currentPage === "number" &&
+              db.books[bookIndex].currentPage > body.totalPages
+            ) {
+              db.books[bookIndex].currentPage = body.totalPages;
+            }
           }
 
           if (body.currentPage !== undefined) {

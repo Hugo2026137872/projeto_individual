@@ -447,6 +447,26 @@ test("BookNest API edge cases & bug regressions", async () => {
     assert.equal(updatedProgress.currentPage, 600);
     assert.equal(updatedProgress.totalPages, 1198);
 
+    // Lowering totalPages alone clamps existing currentPage to the new totalPages
+    const lowerTotalRes = await fetch(`${baseURL}/books/${bnpBook.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ totalPages: 300 })
+    });
+    assert.equal(lowerTotalRes.status, 200);
+    const loweredTotalBook = await lowerTotalRes.json();
+    assert.equal(loweredTotalBook.totalPages, 300);
+    assert.equal(loweredTotalBook.currentPage, 300);
+
+    const fetchedLoweredBook = await (await fetch(`${baseURL}/books/${bnpBook.id}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })).json();
+    assert.equal(fetchedLoweredBook.totalPages, 300);
+    assert.equal(fetchedLoweredBook.currentPage, 300);
+
     // 5. Retrying POST /api/reviews with same id is idempotent (200, no duplicate)
     const reviewId = "11111111-1111-1111-1111-111111111111";
     const r1 = await fetch(`${baseURL}/reviews`, {
