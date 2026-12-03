@@ -823,7 +823,7 @@ struct BookDetailView: View {
     @Environment(\.dismiss) var dismiss
 
     var livroJaAdicionado: Bool {
-        libraryManager.books.contains(where: { $0.id == book.id })
+        libraryManager.containsBook(book)
     }
 
     private var bookReviews: [Review] {
