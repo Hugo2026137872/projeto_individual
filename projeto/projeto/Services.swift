@@ -58,7 +58,7 @@ class OpenLibraryService {
                 coverURL = URL(string: mediumCover)
             }
 
-            return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL)
+            return Book(id: cleanISBN, title: title, authors: authorsList, isbn: cleanISBN, coverURL: coverURL, source: "Open Library")
         }
 
         // 2. Open Library direct Edition endpoint (/isbn/{isbn}.json)
@@ -77,7 +77,8 @@ class OpenLibraryService {
                 title: parsed.book.title,
                 authors: resolvedAuthors.isEmpty ? ["Autor Desconhecido"] : resolvedAuthors,
                 isbn: parsed.book.isbn,
-                coverURL: parsed.book.coverURL
+                coverURL: parsed.book.coverURL,
+                source: "Open Library"
             )
         }
 
@@ -211,17 +212,17 @@ class OpenLibraryService {
             return nil
         }
 
-        let urls = [
-            "https://urn.bnportugal.gov.pt/isbn/dc/xml?id=\(encoded)",
-            "http://urn.porbase.org/isbn/dc/xml?id=\(encoded)"
+        let sources: [(url: String, name: String)] = [
+            ("https://urn.bnportugal.gov.pt/isbn/dc/xml?id=\(encoded)", "Biblioteca Nacional de Portugal"),
+            ("http://urn.porbase.org/isbn/dc/xml?id=\(encoded)", "PORBASE")
         ]
 
-        for urlString in urls {
-            guard let url = URL(string: urlString),
+        for entry in sources {
+            guard let url = URL(string: entry.url),
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   let httpResponse = response as? HTTPURLResponse,
                   (200..<300).contains(httpResponse.statusCode),
-                  let book = Self.parseBNPDublinCoreXML(from: data, isbn: cleanISBN) else {
+                  let book = Self.parseBNPDublinCoreXML(from: data, isbn: cleanISBN, source: entry.name) else {
                 continue
             }
             return book
@@ -230,7 +231,11 @@ class OpenLibraryService {
         return nil
     }
 
-    static func parseBNPDublinCoreXML(from data: Data, isbn: String) -> Book? {
+    static func parseBNPDublinCoreXML(
+        from data: Data,
+        isbn: String,
+        source: String = "Biblioteca Nacional de Portugal"
+    ) -> Book? {
         let rawString = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
         let sanitizedXML = rawString.replacingOccurrences(
             of: "&#x[89a-fA-F][0-9a-fA-F];|&#(12[89]|1[34][0-9]|15[0-9]);",
@@ -266,7 +271,7 @@ class OpenLibraryService {
 
         let authors = cleanedCreators.isEmpty ? ["Autor Desconhecido"] : cleanedCreators
         let coverURL = delegate.coverURLString.flatMap { URL(string: $0) }
-        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: coverURL)
+        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: coverURL, source: source)
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {
@@ -292,7 +297,7 @@ class OpenLibraryService {
             coverURL = URL(string: "https://covers.openlibrary.org/b/id/\(firstCover)-M.jpg")
         }
 
-        let book = Book(id: isbn, title: title, authors: authors, isbn: isbn, coverURL: coverURL)
+        let book = Book(id: isbn, title: title, authors: authors, isbn: isbn, coverURL: coverURL, source: "Open Library")
         return (book, authors, authorKeys)
     }
 
@@ -406,7 +411,7 @@ class OpenLibraryService {
                     coverURL = URL(string: "https://covers.openlibrary.org/b/id/\(coverId)-M.jpg")
                 }
 
-                return Book(id: firstIsbn, title: title, authors: authors, isbn: isbns.first ?? "", coverURL: coverURL)
+                return Book(id: firstIsbn, title: title, authors: authors, isbn: isbns.first ?? "", coverURL: coverURL, source: "Open Library")
             }
         }
         return []

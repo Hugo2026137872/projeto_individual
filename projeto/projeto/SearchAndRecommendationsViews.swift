@@ -111,7 +111,7 @@ struct PesquisarView: View {
                     Section(header: Text("Resultados").font(.headline).foregroundColor(.primary).textCase(nil)) {
                         if resultados.isEmpty && !isSearching {
                             if textoPesquisa.isEmpty {
-                                Text("Escreva algo para pesquisar na Open Library.")
+                                Text("Escreva algo para pesquisar livros.")
                                     .foregroundColor(.secondary)
                             } else if OpenLibraryService.isISBNQuery(textoPesquisa) {
                                 Text("Este ISBN não foi encontrado na Open Library nem na Biblioteca Nacional de Portugal. Pesquisa pelo título ou autor.")
@@ -173,7 +173,7 @@ struct PesquisarView: View {
             searchInfoNotice = result.infoNotice
         } catch {
             print("Erro ao pesquisar: \(error)")
-            searchError = "Erro ao pesquisar na Open Library: \(error.localizedDescription)"
+            searchError = "Erro ao pesquisar livros: \(error.localizedDescription)"
             resultados = []
         }
 

@@ -222,6 +222,8 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.authors, ["Autor Teste"])
         XCTAssertEqual(parsed?.authorKeys, ["/authors/OL123A"])
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
+        XCTAssertEqual(parsed?.book.source, "Open Library")
+        XCTAssertEqual(parsed?.book.displaySource, "Open Library")
     }
 
     func testBNPDublinCoreXMLParsing() {
@@ -245,6 +247,8 @@ final class projetoTests: XCTestCase {
             parsed?.coverURL?.absoluteString,
             "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true"
         )
+        XCTAssertEqual(parsed?.source, "Biblioteca Nacional de Portugal")
+        XCTAssertEqual(parsed?.displaySource, "Biblioteca Nacional de Portugal")
 
         let noCreatorXML = """
         <?xml version="1.0" encoding="UTF-8"?>
