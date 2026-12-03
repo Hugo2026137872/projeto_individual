@@ -245,6 +245,37 @@ class OpenLibraryService {
         return nil
     }
 
+    func fetchTotalPages(for book: Book) async -> Int? {
+        if let existing = book.totalPages, existing > 0 {
+            return existing
+        }
+
+        let cleanISBN = Self.normalizeISBN(book.isbn)
+        if !cleanISBN.isEmpty,
+           let fetched = try? await fetchBookBy(isbn: cleanISBN),
+           let pages = fetched.totalPages, pages > 0 {
+            return pages
+        }
+
+        let trimmedTitle = book.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else { return nil }
+
+        let query: String
+        if let firstAuthor = book.authors.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !firstAuthor.isEmpty,
+           firstAuthor.caseInsensitiveCompare("Autor Desconhecido") != .orderedSame {
+            query = "\(trimmedTitle) \(firstAuthor)"
+        } else {
+            query = trimmedTitle
+        }
+
+        if let matches = try? await searchBooks(query: query) {
+            return matches.compactMap(\.totalPages).first(where: { $0 > 0 })
+        }
+
+        return nil
+    }
+
     static func parseBNPDublinCoreXML(
         from data: Data,
         isbn: String,

@@ -383,7 +383,7 @@ struct LibraryBookDetailView: View {
     @State private var editingReview: Review? = nil
     @State private var showRemoveConfirmation = false
     @State private var currentPageText: String = ""
-    @State private var totalPagesText: String = ""
+    @State private var isLoadingTotalPages = false
     @FocusState private var isPageFieldFocused: Bool
 
     var currentBook: Book {
@@ -554,11 +554,13 @@ struct LibraryBookDetailView: View {
         .onChange(of: currentBook.currentPage) { _ in
             syncPageFields()
         }
-        .onChange(of: currentBook.totalPages) { _ in
-            syncPageFields()
-        }
         .task(id: book.id) {
             await libraryManager.refreshBookDetails(book: currentBook)
+            if currentBook.totalPages == nil {
+                isLoadingTotalPages = true
+                await libraryManager.ensureTotalPages(for: currentBook.id)
+                isLoadingTotalPages = false
+            }
         }
         .sheet(item: $editingReview) { review in
             NavigationStack {
@@ -611,18 +613,29 @@ struct LibraryBookDetailView: View {
                     TextField("0", text: $currentPageText)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
+                        .frame(width: 110)
                         .focused($isPageFieldFocused)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Total de páginas")
+                    Text("Total do livro")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    TextField("Ex: 320", text: $totalPagesText)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($isPageFieldFocused)
+                    if let total = currentBook.totalPages {
+                        Text("\(total) páginas")
+                            .font(.subheadline.bold())
+                            .padding(.vertical, 6)
+                    } else if isLoadingTotalPages {
+                        ProgressView()
+                            .padding(.vertical, 6)
+                    } else {
+                        Text("Indisponível na API")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.vertical, 6)
+                    }
                 }
+                Spacer()
             }
 
             Button {
@@ -643,19 +656,16 @@ struct LibraryBookDetailView: View {
 
     private func syncPageFields() {
         currentPageText = currentBook.currentPage.map(String.init) ?? ""
-        totalPagesText = currentBook.totalPages.map(String.init) ?? ""
     }
 
     private func saveReadingProgress() {
         let currentDigits = currentPageText.filter(\.isNumber)
-        let totalDigits = totalPagesText.filter(\.isNumber)
         let parsedCurrent = currentDigits.isEmpty ? nil : Int(currentDigits)
-        let parsedTotal = totalDigits.isEmpty ? nil : Int(totalDigits)
 
         libraryManager.updateReadingProgress(
             for: currentBook.id,
             currentPage: parsedCurrent,
-            totalPages: parsedTotal
+            totalPages: currentBook.totalPages
         )
         Haptics.success()
         isPageFieldFocused = false

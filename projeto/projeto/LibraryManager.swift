@@ -339,11 +339,16 @@ class LibraryManager: ObservableObject {
         }
         guard !alreadyExists else { return true }
 
-        books.append(book)
+        var bookToSave = book
+        if bookToSave.totalPages == nil {
+            bookToSave.totalPages = await OpenLibraryService().fetchTotalPages(for: bookToSave)
+        }
+
+        books.append(bookToSave)
         pendingBookMutations += 1
 
         do {
-            try await repository.saveBook(book)
+            try await repository.saveBook(bookToSave)
             LibraryCacheStore.saveBooks(books)
             errorMessage = nil
             pendingBookMutations = max(0, pendingBookMutations - 1)
@@ -353,11 +358,21 @@ class LibraryManager: ObservableObject {
             clearLocalSession()
             return false
         } catch {
-            books.removeAll { $0.id == book.id }
+            books.removeAll { $0.id == bookToSave.id }
             errorMessage = "Erro ao guardar livro no servidor: \(error.localizedDescription)"
             pendingBookMutations = max(0, pendingBookMutations - 1)
             return false
         }
+    }
+
+    func ensureTotalPages(for bookId: String) async {
+        guard let book = books.first(where: { $0.id == bookId }), book.totalPages == nil else {
+            return
+        }
+        guard let pages = await OpenLibraryService().fetchTotalPages(for: book), pages > 0 else {
+            return
+        }
+        updateReadingProgress(for: bookId, currentPage: book.currentPage, totalPages: pages)
     }
 
     func importBooks(_ importedBooks: [Book]) async -> LibraryImportSummary {
@@ -401,6 +416,7 @@ class LibraryManager: ObservableObject {
         if let index = books.firstIndex(where: { $0.id == bookId }) {
             let previousStatus = books[index].status
             books[index].status = status
+            let needsTotalPages = (status == .reading && books[index].totalPages == nil)
             pendingBookMutations += 1
             Task {
                 do {
@@ -416,6 +432,9 @@ class LibraryManager: ObservableObject {
                     errorMessage = "Erro ao atualizar estado no servidor: \(error.localizedDescription)"
                 }
                 pendingBookMutations = max(0, pendingBookMutations - 1)
+                if needsTotalPages {
+                    await ensureTotalPages(for: bookId)
+                }
             }
         }
     }
