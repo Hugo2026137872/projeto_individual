@@ -584,6 +584,189 @@ struct LibraryExportDocument: FileDocument {
     }
 }
 
+enum LibraryImportError: LocalizedError {
+    case invalidEncoding
+    case unsupportedFormat
+    case emptyFile
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidEncoding:
+            return "Não foi possível ler o ficheiro selecionado."
+        case .unsupportedFormat:
+            return "Formato de ficheiro inválido. Usa um ficheiro JSON ou CSV exportado pelo BookNest."
+        case .emptyFile:
+            return "O ficheiro não contém livros para importar."
+        }
+    }
+}
+
+enum LibraryImporter {
+    static func parse(data: Data, fileExtension: String? = nil) throws -> [Book] {
+        let ext = fileExtension?.lowercased()
+
+        if ext == "csv" {
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                throw LibraryImportError.invalidEncoding
+            }
+            return try parseCSV(text)
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        if let payload = try? decoder.decode(LibraryExporter.ExportPayload.self, from: data) {
+            guard !payload.books.isEmpty else { throw LibraryImportError.emptyFile }
+            return payload.books
+        }
+
+        if let directBooks = try? decoder.decode([Book].self, from: data) {
+            guard !directBooks.isEmpty else { throw LibraryImportError.emptyFile }
+            return directBooks
+        }
+
+        if ext != "json",
+           let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+            return try parseCSV(text)
+        }
+
+        throw LibraryImportError.unsupportedFormat
+    }
+
+    static func parseCSV(_ text: String) throws -> [Book] {
+        let rows = parseCSVRows(text)
+        guard let headerRow = rows.first, !headerRow.isEmpty else {
+            throw LibraryImportError.unsupportedFormat
+        }
+
+        var columnIndex: [String: Int] = [:]
+        for (idx, rawCol) in headerRow.enumerated() {
+            let key = rawCol.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !key.isEmpty {
+                columnIndex[key] = idx
+            }
+        }
+
+        guard let titleIdx = columnIndex["title"] else {
+            throw LibraryImportError.unsupportedFormat
+        }
+
+        var parsedBooks: [Book] = []
+        for row in rows.dropFirst() {
+            if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                continue
+            }
+
+            func value(at key: String) -> String {
+                guard let idx = columnIndex[key], idx < row.count else { return "" }
+                return row[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let title = row.indices.contains(titleIdx)
+                ? row[titleIdx].trimmingCharacters(in: .whitespacesAndNewlines)
+                : ""
+            guard !title.isEmpty else { continue }
+
+            let rawAuthors = value(at: "authors")
+            let authorsList = rawAuthors
+                .split(separator: ";")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let authors = authorsList.isEmpty ? ["Autor Desconhecido"] : authorsList
+
+            let isbn = value(at: "isbn")
+            let rawID = value(at: "id")
+            let id = !rawID.isEmpty ? rawID : (!isbn.isEmpty ? isbn : UUID().uuidString)
+
+            let rawStatus = value(at: "status")
+            let status = ReadingStatus(rawValue: rawStatus) ?? .interested
+
+            let rawRating = value(at: "userrating")
+            let userRating: Int?
+            if let ratingInt = Int(rawRating), (1...5).contains(ratingInt) {
+                userRating = ratingInt
+            } else {
+                userRating = nil
+            }
+
+            let rawCover = value(at: "coverurl")
+            let coverURL = rawCover.isEmpty ? nil : URL(string: rawCover)
+
+            parsedBooks.append(
+                Book(
+                    id: id,
+                    title: title,
+                    authors: authors,
+                    isbn: isbn,
+                    coverURL: coverURL,
+                    status: status,
+                    userRating: userRating
+                )
+            )
+        }
+
+        guard !parsedBooks.isEmpty else {
+            throw LibraryImportError.emptyFile
+        }
+        return parsedBooks
+    }
+
+    private static func parseCSVRows(_ text: String) -> [[String]] {
+        var rows: [[String]] = []
+        var currentRow: [String] = []
+        var currentField = ""
+        var inQuotes = false
+
+        let characters = Array(text)
+        var i = 0
+        while i < characters.count {
+            let ch = characters[i]
+            if inQuotes {
+                if ch == "\"" {
+                    if i + 1 < characters.count && characters[i + 1] == "\"" {
+                        currentField.append("\"")
+                        i += 1
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    currentField.append(ch)
+                }
+            } else {
+                if ch == "\"" {
+                    inQuotes = true
+                } else if ch == "," {
+                    currentRow.append(currentField)
+                    currentField = ""
+                } else if ch == "\r" {
+                    if i + 1 < characters.count && characters[i + 1] == "\n" {
+                        i += 1
+                    }
+                    currentRow.append(currentField)
+                    rows.append(currentRow)
+                    currentRow = []
+                    currentField = ""
+                } else if ch == "\n" {
+                    currentRow.append(currentField)
+                    rows.append(currentRow)
+                    currentRow = []
+                    currentField = ""
+                } else {
+                    currentField.append(ch)
+                }
+            }
+            i += 1
+        }
+
+        if !currentField.isEmpty || !currentRow.isEmpty {
+            currentRow.append(currentField)
+            rows.append(currentRow)
+        }
+
+        return rows
+    }
+}
+
 struct DataManagementView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var isSyncing = false
@@ -593,6 +776,8 @@ struct DataManagementView: View {
     @State private var exportContentType: UTType = .json
     @State private var exportFilename = "booknest_biblioteca"
     @State private var isExporting = false
+    @State private var isImportingFile = false
+    @State private var isProcessingImport = false
 
     var body: some View {
         Form {
@@ -645,7 +830,7 @@ struct DataManagementView: View {
                 }
             }
 
-            Section(header: Text("Exportar Biblioteca")) {
+            Section(header: Text("Backup da Biblioteca")) {
                 Button {
                     let csv = LibraryExporter.makeCSV(books: libraryManager.books)
                     exportDocument = LibraryExportDocument(data: Data(csv.utf8))
@@ -675,6 +860,19 @@ struct DataManagementView: View {
                     Label("Exportar JSON", systemImage: "curlybraces")
                 }
                 .disabled(libraryManager.books.isEmpty && libraryManager.reviews.isEmpty)
+
+                Button {
+                    isImportingFile = true
+                } label: {
+                    HStack {
+                        Label("Importar CSV ou JSON", systemImage: "square.and.arrow.down")
+                        Spacer()
+                        if isProcessingImport {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isProcessingImport)
             }
 
             if let feedbackMessage {
@@ -709,6 +907,42 @@ struct DataManagementView: View {
                 feedbackMessage = "Biblioteca exportada com sucesso."
             case .failure(let error):
                 feedbackMessage = "Erro ao exportar: \(error.localizedDescription)"
+            }
+        }
+        .fileImporter(
+            isPresented: $isImportingFile,
+            allowedContentTypes: [.json, .commaSeparatedText],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                Task {
+                    isProcessingImport = true
+                    defer { isProcessingImport = false }
+
+                    let didAccess = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if didAccess {
+                            url.stopAccessingSecurityScopedResource()
+                        }
+                    }
+
+                    do {
+                        let data = try Data(contentsOf: url)
+                        let parsedBooks = try LibraryImporter.parse(data: data, fileExtension: url.pathExtension)
+                        let summary = await libraryManager.importBooks(parsedBooks)
+                        if summary.failedCount > 0 {
+                            feedbackMessage = "Importados \(summary.importedCount) livro(s), \(summary.skippedCount) ignorado(s) por já existirem, \(summary.failedCount) falharam."
+                        } else {
+                            feedbackMessage = "Importados \(summary.importedCount) livro(s) (\(summary.skippedCount) já existiam)."
+                        }
+                    } catch {
+                        feedbackMessage = error.localizedDescription
+                    }
+                }
+            case .failure(let error):
+                feedbackMessage = "Erro ao selecionar ficheiro: \(error.localizedDescription)"
             }
         }
     }
