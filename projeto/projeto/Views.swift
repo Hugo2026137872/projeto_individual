@@ -1,4 +1,6 @@
+import CryptoKit
 import SwiftUI
+import UIKit
 
 // MARK: - Navegação Principal (Auth + TabView)
 struct ContentView: View {
@@ -182,12 +184,108 @@ struct AuthView: View {
     }
 }
 
+final class BookCoverImageCache {
+    struct CacheMetadata: Codable {
+        let etag: String?
+        let lastModified: String?
+    }
+
+    static let shared = BookCoverImageCache()
+
+    private let memoryCache = NSCache<NSString, UIImage>()
+    private let cacheDirectory: URL
+    private let fileManager = FileManager.default
+
+    init(directory: URL? = nil) {
+        if let directory {
+            self.cacheDirectory = directory
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            self.cacheDirectory = caches.appendingPathComponent("BookCovers", isDirectory: true)
+        }
+        try? fileManager.createDirectory(at: self.cacheDirectory, withIntermediateDirectories: true)
+    }
+
+    private func cacheKey(for url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func imageFileURL(for key: String) -> URL {
+        cacheDirectory.appendingPathComponent("\(key).img")
+    }
+
+    private func metadataFileURL(for key: String) -> URL {
+        cacheDirectory.appendingPathComponent("\(key).meta.json")
+    }
+
+    func cachedImage(for url: URL) -> UIImage? {
+        let key = cacheKey(for: url)
+        if let inMemory = memoryCache.object(forKey: key as NSString) {
+            return inMemory
+        }
+        guard let data = try? Data(contentsOf: imageFileURL(for: key)),
+              let image = UIImage(data: data) else {
+            return nil
+        }
+        memoryCache.setObject(image, forKey: key as NSString)
+        return image
+    }
+
+    func cachedMetadata(for url: URL) -> CacheMetadata? {
+        let key = cacheKey(for: url)
+        guard let data = try? Data(contentsOf: metadataFileURL(for: key)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(CacheMetadata.self, from: data)
+    }
+
+    func makeConditionalRequest(for url: URL) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        if cachedImage(for: url) != nil, let meta = cachedMetadata(for: url) {
+            if let etag = meta.etag, !etag.isEmpty {
+                request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+            }
+            if let lastModified = meta.lastModified, !lastModified.isEmpty {
+                request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
+            }
+        }
+        return request
+    }
+
+    func store(imageData: Data, image: UIImage, response: HTTPURLResponse, for url: URL) {
+        let key = cacheKey(for: url)
+        memoryCache.setObject(image, forKey: key as NSString)
+        try? fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        try? imageData.write(to: imageFileURL(for: key), options: .atomic)
+
+        let meta = CacheMetadata(
+            etag: response.value(forHTTPHeaderField: "ETag"),
+            lastModified: response.value(forHTTPHeaderField: "Last-Modified")
+        )
+        if let metaData = try? JSONEncoder().encode(meta) {
+            try? metaData.write(to: metadataFileURL(for: key), options: .atomic)
+        }
+    }
+
+    func clear() {
+        memoryCache.removeAllObjects()
+        try? fileManager.removeItem(at: cacheDirectory)
+        try? fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+    }
+}
+
 struct BookCoverView: View {
     let url: URL?
     let width: CGFloat?
     let height: CGFloat
     var cornerRadius: CGFloat = 8
     var contentMode: ContentMode = .fill
+
+    @State private var loadedImage: UIImage? = nil
+    @State private var loadFailed = false
+    @State private var isLoading = false
 
     private var placeholderWidth: CGFloat {
         width ?? (height * 0.67)
@@ -197,34 +295,94 @@ struct BookCoverView: View {
         placeholderWidth < 75
     }
 
+    private var displayedImage: UIImage? {
+        loadedImage ?? url.flatMap { BookCoverImageCache.shared.cachedImage(for: $0) }
+    }
+
     var body: some View {
         Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: contentMode)
-                    case .failure:
-                        noCoverPlaceholder
-                    case .empty:
-                        ZStack {
-                            Color.gray.opacity(0.2)
-                            ProgressView()
-                        }
-                        .frame(width: placeholderWidth, height: height)
-                    @unknown default:
-                        noCoverPlaceholder
-                    }
-                }
-            } else {
+            if let image = displayedImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else if url == nil || loadFailed {
                 noCoverPlaceholder
+            } else {
+                ZStack {
+                    Color.gray.opacity(0.2)
+                    ProgressView()
+                }
+                .frame(width: placeholderWidth, height: height)
             }
         }
         .frame(width: width, height: height)
         .cornerRadius(cornerRadius)
         .clipped()
+        .task(id: url) {
+            await loadCover()
+        }
+    }
+
+    @MainActor
+    private func loadCover() async {
+        guard let url else {
+            loadedImage = nil
+            loadFailed = true
+            isLoading = false
+            return
+        }
+
+        if let cached = BookCoverImageCache.shared.cachedImage(for: url) {
+            loadedImage = cached
+            loadFailed = false
+
+            let meta = BookCoverImageCache.shared.cachedMetadata(for: url)
+            let hasValidators = !(meta?.etag ?? "").isEmpty || !(meta?.lastModified ?? "").isEmpty
+            guard hasValidators else { return }
+
+            let request = BookCoverImageCache.shared.makeConditionalRequest(for: url)
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if Task.isCancelled { return }
+                if let http = response as? HTTPURLResponse {
+                    if http.statusCode == 304 {
+                        return
+                    }
+                    if (200..<300).contains(http.statusCode), let refreshed = UIImage(data: data) {
+                        BookCoverImageCache.shared.store(imageData: data, image: refreshed, response: http, for: url)
+                        loadedImage = refreshed
+                    }
+                }
+            } catch {
+                // Keep cached image when revalidation fails or is cancelled
+            }
+            return
+        }
+
+        isLoading = true
+        loadFailed = false
+        let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 15)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if Task.isCancelled {
+                isLoading = false
+                return
+            }
+            if let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               let image = UIImage(data: data) {
+                BookCoverImageCache.shared.store(imageData: data, image: image, response: http, for: url)
+                loadedImage = image
+                loadFailed = false
+            } else {
+                loadFailed = true
+            }
+        } catch {
+            if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
+                loadFailed = true
+            }
+        }
+        isLoading = false
     }
 
     private var noCoverPlaceholder: some View {

@@ -167,11 +167,13 @@ class LibraryManager: ObservableObject {
         lastBooksSyncAt = nil
         lastUserReviewsSyncAt = nil
         LibraryCacheStore.clear()
+        BookCoverImageCache.shared.clear()
         resetAllNavigation()
     }
 
     func clearLocalCache() {
         LibraryCacheStore.clear()
+        BookCoverImageCache.shared.clear()
         URLCache.shared.removeAllCachedResponses()
         lastBooksSyncAt = nil
         lastUserReviewsSyncAt = nil

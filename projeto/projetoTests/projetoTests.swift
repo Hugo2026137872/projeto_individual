@@ -529,4 +529,41 @@ final class projetoTests: XCTestCase {
         XCTAssertTrue(LibraryCacheStore.loadReviews(defaults: defaults).isEmpty)
         XCTAssertTrue(LibraryCacheStore.loadUserReviews(defaults: defaults).isEmpty)
     }
+
+    func testBookCoverImageCacheConditionalHeaders() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("booknest_cover_cache_test_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let cache = BookCoverImageCache(directory: tempDir)
+        let imageURL = URL(string: "https://covers.openlibrary.org/b/id/12345-M.jpg")!
+
+        // 1x1 transparent PNG
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+        let pngData = Data(base64Encoded: pngBase64)!
+        let image = UIImage(data: pngData)!
+
+        let response = HTTPURLResponse(
+            url: imageURL,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "ETag": "\"v1\"",
+                "Last-Modified": "Wed, 03 Dec 2026 12:00:00 GMT"
+            ]
+        )!
+
+        cache.store(imageData: pngData, image: image, response: response, for: imageURL)
+
+        XCTAssertNotNil(cache.cachedImage(for: imageURL))
+        let request = cache.makeConditionalRequest(for: imageURL)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "\"v1\"")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-Modified-Since"), "Wed, 03 Dec 2026 12:00:00 GMT")
+
+        cache.clear()
+        XCTAssertNil(cache.cachedImage(for: imageURL))
+        let clearedRequest = cache.makeConditionalRequest(for: imageURL)
+        XCTAssertNil(clearedRequest.value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertNil(clearedRequest.value(forHTTPHeaderField: "If-Modified-Since"))
+    }
 }
