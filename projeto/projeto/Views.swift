@@ -11,6 +11,31 @@ extension Color {
     })
 }
 
+enum Haptics {
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    static func error() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+    static func selection() { UISelectionFeedbackGenerator().selectionChanged() }
+}
+
+struct StarRatingView: View {
+    let rating: Double
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { star in
+                Image(systemName: Double(star) <= rating.rounded() ? "star.fill" : "star")
+                    .foregroundColor(Double(star) <= rating.rounded() ? .yellow : Color(UIColor.tertiaryLabel))
+            }
+        }
+        .font(font)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Avaliação")
+        .accessibilityValue(String(format: "%.1f de 5 estrelas", rating))
+    }
+}
+
 // MARK: - Navegação Principal (Auth + TabView)
 struct ContentView: View {
     @EnvironmentObject var libraryManager: LibraryManager
@@ -28,7 +53,7 @@ struct ContentView: View {
                         .tag(5)
 
                     RecomendacoesView()
-                        .tabItem { Label("Recomendações", systemImage: "sparkles") }
+                        .tabItem { Label("Sugestões", systemImage: "sparkles") }
                         .tag(2)
 
                     BibliotecaView()
@@ -49,6 +74,10 @@ struct ContentView: View {
 
 // MARK: - Autenticação (Login e Registo)
 struct AuthView: View {
+    private enum Field: Hashable {
+        case name, email, password
+    }
+
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var isRegisterMode = false
     @State private var name = ""
@@ -58,6 +87,8 @@ struct AuthView: View {
     @State private var errorMessage: String? = nil
     @State private var showingServerSettings = false
     @State private var displayedServerURL = ServerConfig.baseURL
+    @FocusState private var focusedField: Field?
+    @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 56
 
     var body: some View {
         NavigationStack {
@@ -65,8 +96,9 @@ struct AuthView: View {
                 VStack(spacing: 24) {
                     VStack(spacing: 8) {
                         Image(systemName: "books.vertical.fill")
-                            .font(.system(size: 56))
+                            .font(.system(size: heroIconSize))
                             .foregroundColor(.bookNestAccent)
+                            .accessibilityHidden(true)
                         Text("BookNest")
                             .font(.largeTitle)
                             .bold()
@@ -89,6 +121,9 @@ struct AuthView: View {
                         if isRegisterMode {
                             TextField("Nome completo", text: $name)
                                 .textContentType(.name)
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .name)
+                                .onSubmit { focusedField = .email }
                                 .padding()
                                 .background(Color(UIColor.secondarySystemBackground))
                                 .cornerRadius(12)
@@ -99,12 +134,22 @@ struct AuthView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .textContentType(.emailAddress)
+                            .submitLabel(.next)
+                            .focused($focusedField, equals: .email)
+                            .onSubmit { focusedField = .password }
                             .padding()
                             .background(Color(UIColor.secondarySystemBackground))
                             .cornerRadius(12)
 
                         SecureField("Palavra-passe", text: $password)
                             .textContentType(isRegisterMode ? .newPassword : .password)
+                            .submitLabel(.go)
+                            .focused($focusedField, equals: .password)
+                            .onSubmit {
+                                if canSubmit && !isSubmitting {
+                                    Task { await submit() }
+                                }
+                            }
                             .padding()
                             .background(Color(UIColor.secondarySystemBackground))
                             .cornerRadius(12)
@@ -147,6 +192,7 @@ struct AuthView: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingServerSettings, onDismiss: {
                 displayedServerURL = ServerConfig.baseURL
@@ -314,11 +360,12 @@ struct BookCoverView: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
+                    .accessibilityHidden(true)
             } else if url == nil || loadFailed {
                 noCoverPlaceholder
             } else {
                 ZStack {
-                    Color.gray.opacity(0.2)
+                    Color(UIColor.secondarySystemFill)
                     ProgressView()
                 }
                 .frame(width: placeholderWidth, height: height)
@@ -397,19 +444,22 @@ struct BookCoverView: View {
     private var noCoverPlaceholder: some View {
         ZStack {
             Color(UIColor.secondarySystemBackground)
-            VStack(spacing: isCompact ? 3 : 6) {
+            VStack(spacing: 6) {
                 Image(systemName: "book.closed")
-                    .font(isCompact ? .caption : .title3)
+                    .font(isCompact ? .body : .title3)
                     .foregroundColor(.secondary)
-                Text("SEM CAPA DISPONÍVEL")
-                    .font(.system(size: isCompact ? 7 : 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, isCompact ? 3 : 8)
+                if !isCompact {
+                    Text("SEM CAPA DISPONÍVEL")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 8)
+                }
             }
         }
         .frame(width: placeholderWidth, height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sem capa disponível")
     }
 }

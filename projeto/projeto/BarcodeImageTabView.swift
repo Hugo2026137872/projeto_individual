@@ -284,6 +284,7 @@ struct BarcodeImageTabView: View {
     @State private var statusMessage = "A ler código de barras..."
     @State private var detectedISBN: String? = nil
     @State private var errorMessage: String? = nil
+    @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 64
 
     private let openLibraryService = OpenLibraryService()
 
@@ -301,8 +302,9 @@ struct BarcodeImageTabView: View {
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: "barcode.viewfinder")
-                                .font(.system(size: 64))
+                                .font(.system(size: heroIconSize))
                                 .foregroundColor(.bookNestAccent)
+                                .accessibilityHidden(true)
                             Text("Insere uma imagem com código de barras")
                                 .font(.headline)
                                 .multilineTextAlignment(.center)
@@ -445,11 +447,13 @@ struct BarcodeImageTabView: View {
 
         do {
             guard let isbn = try await BarcodeImageReader.detectISBN(in: image) else {
+                Haptics.error()
                 errorMessage = "Não foi detetado nenhum código de barras na imagem. Tenta outra imagem mais nítida."
                 isProcessing = false
                 return
             }
 
+            Haptics.success()
             detectedISBN = isbn
             let resolvedBook = try? await openLibraryService.fetchBookBy(isbn: isbn) { status in
                 statusMessage = status
@@ -458,6 +462,7 @@ struct BarcodeImageTabView: View {
             isProcessing = false
             libraryManager.openSearchForISBN(isbn, resolvedBook: resolvedBook)
         } catch {
+            Haptics.error()
             errorMessage = "Erro ao ler código de barras: \(error.localizedDescription)"
             isProcessing = false
         }

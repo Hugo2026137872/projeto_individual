@@ -82,6 +82,7 @@ struct ReadingStats {
 struct PerfilView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @AppStorage("booknest_annual_reading_goal") private var annualGoal: Int = 12
+    @State private var showLogoutConfirmation = false
 
     private var stats: ReadingStats {
         ReadingStats.compute(books: libraryManager.books, userReviews: libraryManager.userReviews)
@@ -95,7 +96,8 @@ struct PerfilView: View {
                         Image(systemName: "person.circle.fill")
                             .resizable()
                             .frame(width: 60, height: 60)
-                            .foregroundColor(.gray.opacity(0.5))
+                            .foregroundColor(Color(UIColor.tertiaryLabel))
+                            .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(libraryManager.currentUser?.name ?? "Utilizador")
@@ -105,6 +107,7 @@ struct PerfilView: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                         }
+                        .accessibilityElement(children: .combine)
                     }
                     .padding(.vertical, 8)
                     .listRowBackground(Color.clear)
@@ -114,7 +117,7 @@ struct PerfilView: View {
                         HStack(spacing: 14) {
                             ZStack {
                                 Circle()
-                                    .stroke(Color.gray.opacity(0.2), lineWidth: 5)
+                                    .stroke(Color(UIColor.systemFill), lineWidth: 5)
                                 Circle()
                                     .trim(from: 0, to: stats.goalProgress(target: annualGoal))
                                     .stroke(Color.bookNestAccent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
@@ -134,6 +137,9 @@ struct PerfilView: View {
                             Spacer()
                         }
                         .padding(.vertical, 4)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Meta de leitura")
+                        .accessibilityValue("\(stats.readCount) de \(annualGoal) livros lidos, \(Int((stats.goalProgress(target: annualGoal) * 100).rounded()))%")
 
                         NavigationLink(value: ProfileDestination.stats) {
                             Label("Estatísticas e gráficos", systemImage: "chart.bar.xaxis")
@@ -170,7 +176,7 @@ struct PerfilView: View {
 
                     Section {
                         Button(role: .destructive) {
-                            Task { await libraryManager.logout() }
+                            showLogoutConfirmation = true
                         } label: {
                             Label("Terminar sessão", systemImage: "rectangle.portrait.and.arrow.right")
                         }
@@ -179,6 +185,18 @@ struct PerfilView: View {
                 .listStyle(.insetGrouped)
                 .navigationTitle("Perfil")
                 .navigationBarTitleDisplayMode(.large)
+                .confirmationDialog(
+                    "Terminar sessão?",
+                    isPresented: $showLogoutConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Terminar sessão", role: .destructive) {
+                        Task { await libraryManager.logout() }
+                    }
+                    Button("Cancelar", role: .cancel) {}
+                } message: {
+                    Text("Vais precisar de iniciar sessão novamente para acederes à tua biblioteca.")
+                }
             }
             .navigationDestination(for: ProfileDestination.self) { destination in
                 switch destination {
@@ -203,6 +221,7 @@ struct PerfilView: View {
 struct ReadingStatsView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @AppStorage("booknest_annual_reading_goal") private var annualGoal: Int = 12
+    @State private var showLogoutConfirmation = false
     @State private var goalText: String = ""
     @FocusState private var isGoalFieldFocused: Bool
 
@@ -220,7 +239,7 @@ struct ReadingStatsView: View {
                     HStack(spacing: 18) {
                         ZStack {
                             Circle()
-                                .stroke(Color.gray.opacity(0.2), lineWidth: 10)
+                                .stroke(Color(UIColor.systemFill), lineWidth: 10)
                             Circle()
                                 .trim(from: 0, to: stats.goalProgress(target: annualGoal))
                                 .stroke(Color.bookNestAccent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
@@ -234,6 +253,9 @@ struct ReadingStatsView: View {
                             }
                         }
                         .frame(width: 82, height: 82)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Progresso da meta anual")
+                        .accessibilityValue("\(stats.readCount) de \(annualGoal) livros, \(Int((stats.goalProgress(target: annualGoal) * 100).rounded()))%")
 
                         VStack(alignment: .leading, spacing: 6) {
                             if stats.readCount >= annualGoal {
@@ -301,6 +323,8 @@ struct ReadingStatsView: View {
                             )
                             .foregroundStyle(color(for: item.status))
                             .cornerRadius(6)
+                            .accessibilityLabel(item.status.rawValue)
+                            .accessibilityValue("\(item.count) livros")
                             .annotation(position: .top) {
                                 if item.count > 0 {
                                     Text("\(item.count)")
@@ -333,6 +357,8 @@ struct ReadingStatsView: View {
                             )
                             .foregroundStyle(Color.yellow)
                             .cornerRadius(6)
+                            .accessibilityLabel("\(bucket.stars) \(bucket.stars == 1 ? "estrela" : "estrelas")")
+                            .accessibilityValue("\(bucket.count) livros")
                             .annotation(position: .top) {
                                 if bucket.count > 0 {
                                     Text("\(bucket.count)")
@@ -350,6 +376,7 @@ struct ReadingStatsView: View {
             }
             .padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Estatísticas")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -371,6 +398,7 @@ struct ReadingStatsView: View {
             HStack {
                 Image(systemName: icon)
                     .foregroundColor(color)
+                    .accessibilityHidden(true)
                 Spacer()
             }
             Text(value)
@@ -382,6 +410,7 @@ struct ReadingStatsView: View {
         .padding()
         .background(Color(UIColor.secondarySystemBackground))
         .cornerRadius(12)
+        .accessibilityElement(children: .combine)
     }
 
     private func shortLabel(for status: ReadingStatus) -> String {
@@ -509,6 +538,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Definições")
     }
 

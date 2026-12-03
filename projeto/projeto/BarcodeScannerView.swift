@@ -4,39 +4,70 @@ import VisionKit
 struct BarcodeScannerView: View {
     @Binding var scannedISBN: String?
     @Environment(\.dismiss) var dismiss
-    
+    @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 60
+
     var body: some View {
         #if targetEnvironment(simulator)
         VStack(spacing: 20) {
             Image(systemName: "camera.viewfinder")
-                .font(.system(size: 60))
+                .font(.system(size: heroIconSize))
                 .foregroundColor(.secondary)
-            
+                .accessibilityHidden(true)
+
             Text("Câmara indisponível no Simulador iOS")
                 .font(.headline)
-            
+
             Text("Para testar o leitor de códigos de barras real, executa a app num iPhone físico.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
-            
+
             Button("Simular Leitura (ISBN: Clean Code)") {
+                Haptics.success()
                 scannedISBN = "9780132350884"
                 dismiss()
             }
             .buttonStyle(.borderedProminent)
-            
-            Button("Cancelar") {
+            .tint(.bookNestButtonTint)
+
+            Button("Cancelar", role: .cancel) {
                 dismiss()
             }
-            .foregroundColor(.red)
         }
         .padding()
         #else
         if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-            DataScannerRepresentable(scannedISBN: $scannedISBN)
-                .ignoresSafeArea()
+            ZStack {
+                DataScannerRepresentable(scannedISBN: $scannedISBN)
+                    .ignoresSafeArea()
+
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title)
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundColor(.white)
+                                .padding()
+                        }
+                        .accessibilityLabel("Fechar leitor")
+                    }
+
+                    Spacer()
+
+                    Text("Aponta para o código de barras e toca para ler")
+                        .font(.footnote.weight(.medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 24)
+                }
+            }
         } else {
             VStack(spacing: 16) {
                 Text("Scanner não suportado neste dispositivo.")
