@@ -858,17 +858,23 @@ enum LibraryExporter {
     static func makeCSV(books: [Book]) -> String {
         var rows = ["id,title,authors,isbn,status,userRating,coverURL,source,currentPage,totalPages"]
         for book in books {
-            let fields = [
+            let authors = book.authors.joined(separator: "; ")
+            let rating = book.userRating.map(String.init) ?? ""
+            let cover = book.coverURL?.absoluteString ?? ""
+            let source = book.source ?? ""
+            let currentPage = book.currentPage.map(String.init) ?? ""
+            let totalPages = book.totalPages.map(String.init) ?? ""
+            let fields: [String] = [
                 book.id,
                 book.title,
-                book.authors.joined(separator: "; "),
+                authors,
                 book.isbn,
                 book.status.rawValue,
-                book.userRating.map(String.init) ?? "",
-                book.coverURL?.absoluteString ?? "",
-                book.source ?? "",
-                book.currentPage.map(String.init) ?? "",
-                book.totalPages.map(String.init) ?? ""
+                rating,
+                cover,
+                source,
+                currentPage,
+                totalPages
             ]
             rows.append(fields.map(escapeCSVField).joined(separator: ","))
         }
