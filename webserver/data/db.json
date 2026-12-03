@@ -41,12 +41,19 @@
       "email": "teste3@teste3",
       "passwordHash": "80b49a512227ca303c85cfd737898eb1:6dc7bccedb4fdc1f1390f11d17d30aae437d66fa91391e5ce150d61bc2fa107c13b0f851849fc117d93c93619ee0713c1e459aaa6ad099ba8bcc330e9a2b249a",
       "createdAt": "2026-12-03T15:51:56.600Z"
+    },
+    {
+      "id": "1820dc06-0682-4387-af21-616bda4ed106",
+      "name": "Teste4",
+      "email": "teste4@teste4",
+      "passwordHash": "d27d8de0da2e146dcc55076a0956fad0:f9ed22b59b1b0dfde8e6cbf268494594b8acd22bb9b57dc81cd738ca5244937fefd9a1778508f7cb027140deb840924347df1648b61e1934c956984842fcd82f",
+      "createdAt": "2026-12-03T18:44:06.853Z"
     }
   ],
   "sessions": {
-    "77449942acf5c124c5101655e1a52a238ee80f7fb007afe7e4e8eebc4ca91901": {
+    "56af6acdfbc6915b6168b02046706b1a01abb6e3e30b5e727d3efcbb84bb58f7": {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
-      "expiresAt": 1798905116601
+      "expiresAt": 1798915605850
     }
   },
   "books": [
@@ -330,6 +337,127 @@
       "status": "A ler",
       "userRating": null,
       "source": "Open Library"
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL45018229W",
+      "title": "Crime and Punishment",
+      "authors": [
+        "Fyodor Dostoevsky"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/15183762-M.jpg",
+      "status": "Lido",
+      "userRating": 5,
+      "source": null,
+      "currentPage": null,
+      "totalPages": 520
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL81613W",
+      "title": "It",
+      "authors": [
+        "Stephen King"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8569284-M.jpg",
+      "status": "Lido",
+      "userRating": 5,
+      "source": null,
+      "currentPage": null,
+      "totalPages": 1168
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL34535719W",
+      "title": "As Coisas que Você Só Vê Quando Desacelera",
+      "authors": [
+        "Haemin Sunim"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/13341719-M.jpg",
+      "status": "A ler",
+      "userRating": 3,
+      "source": null,
+      "currentPage": null,
+      "totalPages": 256
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL23166W",
+      "title": "East of Eden",
+      "authors": [
+        "John Steinbeck"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/11386937-M.jpg",
+      "status": "Lido",
+      "userRating": 5,
+      "source": null,
+      "currentPage": null,
+      "totalPages": 611
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL848771W",
+      "title": "Os Lusíadas",
+      "authors": [
+        "Luís de Camões",
+        "Souza Botelho"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/5943496-M.jpg",
+      "status": "Lido",
+      "userRating": 5,
+      "source": null,
+      "currentPage": null,
+      "totalPages": 383
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "9781782808084",
+      "title": "The Adventures of Chee and Dae in Ishcra Bochra",
+      "authors": [
+        "Saniya Chughtai"
+      ],
+      "isbn": "9781782808084",
+      "coverURL": "https://covers.openlibrary.org/b/id/13824057-M.jpg",
+      "status": "A ler",
+      "userRating": null,
+      "source": null,
+      "currentPage": 5,
+      "totalPages": 144
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "9789895821402",
+      "title": "A piada infinita",
+      "authors": [
+        "Wallace, David Foster"
+      ],
+      "isbn": "9789895821402",
+      "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
+      "status": "A ler",
+      "userRating": 4,
+      "source": null,
+      "currentPage": 400,
+      "totalPages": 1198
+    },
+    {
+      "userId": "1820dc06-0682-4387-af21-616bda4ed106",
+      "id": "OL2943602W",
+      "title": "Infinite Jest",
+      "authors": [
+        "David Foster Wallace"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8237639-M.jpg",
+      "status": "A ler",
+      "userRating": null,
+      "source": "Open Library",
+      "currentPage": null,
+      "totalPages": 1104
     }
   ],
   "reviews": [
