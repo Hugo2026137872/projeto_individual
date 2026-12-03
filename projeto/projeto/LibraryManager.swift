@@ -8,6 +8,60 @@ struct LibraryImportSummary {
     let failedCount: Int
 }
 
+enum LibraryCacheStore {
+    static let booksKey = "booknest_saved_books_v1"
+    static let reviewsKey = "booknest_saved_reviews_v1"
+    static let userReviewsKey = "booknest_saved_user_reviews_v1"
+
+    static func saveBooks(_ books: [Book], defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(books) {
+            defaults.set(data, forKey: booksKey)
+        }
+    }
+
+    static func loadBooks(defaults: UserDefaults = .standard) -> [Book] {
+        guard let data = defaults.data(forKey: booksKey),
+              let decoded = try? JSONDecoder().decode([Book].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func saveReviews(_ reviews: [Review], defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(reviews) {
+            defaults.set(data, forKey: reviewsKey)
+        }
+    }
+
+    static func loadReviews(defaults: UserDefaults = .standard) -> [Review] {
+        guard let data = defaults.data(forKey: reviewsKey),
+              let decoded = try? JSONDecoder().decode([Review].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func saveUserReviews(_ reviews: [Review], defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(reviews) {
+            defaults.set(data, forKey: userReviewsKey)
+        }
+    }
+
+    static func loadUserReviews(defaults: UserDefaults = .standard) -> [Review] {
+        guard let data = defaults.data(forKey: userReviewsKey),
+              let decoded = try? JSONDecoder().decode([Review].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func clear(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: booksKey)
+        defaults.removeObject(forKey: reviewsKey)
+        defaults.removeObject(forKey: userReviewsKey)
+    }
+}
+
 // MARK: - User Library Manager
 @MainActor
 class LibraryManager: ObservableObject {
@@ -45,6 +99,9 @@ class LibraryManager: ObservableObject {
     private let repository: BookRepository
     private let authService: AuthService
     private var pendingBookMutations = 0
+    private var lastBooksSyncAt: Date? = nil
+    private var lastUserReviewsSyncAt: Date? = nil
+    private let cacheTTL: TimeInterval = 300
 
     init(repository: BookRepository = RemoteBookRepository(), authService: AuthService = AuthService()) {
         self.repository = repository
@@ -52,6 +109,9 @@ class LibraryManager: ObservableObject {
 
         if let savedUser = AuthSession.user, AuthSession.token != nil {
             self.currentUser = savedUser
+            self.books = LibraryCacheStore.loadBooks()
+            self.reviews = LibraryCacheStore.loadReviews()
+            self.userReviews = LibraryCacheStore.loadUserReviews()
             Task { await restoreSession() }
         }
     }
@@ -104,7 +164,23 @@ class LibraryManager: ObservableObject {
         self.userReviews = []
         self.errorMessage = nil
         self.selectedTab = 1
+        lastBooksSyncAt = nil
+        lastUserReviewsSyncAt = nil
+        LibraryCacheStore.clear()
         resetAllNavigation()
+    }
+
+    func clearLocalCache() {
+        LibraryCacheStore.clear()
+        URLCache.shared.removeAllCachedResponses()
+        lastBooksSyncAt = nil
+        lastUserReviewsSyncAt = nil
+    }
+
+    private func persistCache() {
+        LibraryCacheStore.saveBooks(books)
+        LibraryCacheStore.saveReviews(reviews)
+        LibraryCacheStore.saveUserReviews(userReviews)
     }
 
     func loadInitialData() async {
@@ -118,6 +194,10 @@ class LibraryManager: ObservableObject {
             self.books = try await fetchedBooks
             self.reviews = try await fetchedReviews
             self.userReviews = try await fetchedUserReviews
+            let now = Date()
+            lastBooksSyncAt = now
+            lastUserReviewsSyncAt = now
+            persistCache()
         } catch RepositoryError.unauthorized {
             clearLocalSession()
         } catch {
@@ -127,14 +207,19 @@ class LibraryManager: ObservableObject {
         isLoadingData = false
     }
 
-    func refreshBooks() async {
+    func refreshBooks(force: Bool = false) async {
         guard isAuthenticated else { return }
         if pendingBookMutations > 0 { return }
+        if !force, let lastSync = lastBooksSyncAt, Date().timeIntervalSince(lastSync) < cacheTTL {
+            return
+        }
         isLoadingData = true
         do {
             let fetchedBooks = try await repository.fetchBooks()
             if pendingBookMutations == 0 {
                 self.books = fetchedBooks
+                lastBooksSyncAt = Date()
+                LibraryCacheStore.saveBooks(self.books)
             }
             errorMessage = nil
         } catch RepositoryError.unauthorized {
@@ -161,6 +246,8 @@ class LibraryManager: ObservableObject {
 
             let bookReviews = try await fetchedReviews
             mergeBookReviews(bookReviews, for: book)
+            LibraryCacheStore.saveBooks(books)
+            LibraryCacheStore.saveReviews(reviews)
             errorMessage = nil
         } catch RepositoryError.unauthorized {
             clearLocalSession()
@@ -174,6 +261,7 @@ class LibraryManager: ObservableObject {
         do {
             let bookReviews = try await repository.fetchReviews(bookId: book.id, bookTitle: book.title)
             mergeBookReviews(bookReviews, for: book)
+            LibraryCacheStore.saveReviews(reviews)
             errorMessage = nil
             return bookReviews
         } catch RepositoryError.unauthorized {
@@ -200,11 +288,16 @@ class LibraryManager: ObservableObject {
         return !targetTitle.isEmpty && !reviewTitle.isEmpty && reviewTitle == targetTitle
     }
 
-    func refreshUserReviews() async {
+    func refreshUserReviews(force: Bool = false) async {
         guard isAuthenticated else { return }
+        if !force, let lastSync = lastUserReviewsSyncAt, Date().timeIntervalSince(lastSync) < cacheTTL {
+            return
+        }
         isLoadingData = true
         do {
             self.userReviews = try await repository.fetchUserReviews()
+            lastUserReviewsSyncAt = Date()
+            LibraryCacheStore.saveUserReviews(self.userReviews)
             errorMessage = nil
         } catch RepositoryError.unauthorized {
             clearLocalSession()
@@ -239,6 +332,7 @@ class LibraryManager: ObservableObject {
 
         do {
             try await repository.saveBook(book)
+            LibraryCacheStore.saveBooks(books)
             errorMessage = nil
             return true
         } catch RepositoryError.unauthorized {
@@ -296,6 +390,7 @@ class LibraryManager: ObservableObject {
             Task {
                 do {
                     try await repository.updateBookStatus(bookId: bookId, status: status)
+                    LibraryCacheStore.saveBooks(books)
                     errorMessage = nil
                 } catch RepositoryError.unauthorized {
                     clearLocalSession()
@@ -317,6 +412,7 @@ class LibraryManager: ObservableObject {
         Task {
             do {
                 try await repository.deleteBook(bookId: bookId)
+                LibraryCacheStore.saveBooks(books)
                 errorMessage = nil
             } catch RepositoryError.unauthorized {
                 clearLocalSession()
@@ -352,6 +448,7 @@ class LibraryManager: ObservableObject {
 
         do {
             try await repository.saveReview(newReview)
+            persistCache()
             errorMessage = nil
             return true
         } catch RepositoryError.unauthorized {
@@ -398,6 +495,7 @@ class LibraryManager: ObservableObject {
             if let idx = userReviews.firstIndex(where: { $0.id == review.id }) {
                 userReviews[idx] = saved
             }
+            persistCache()
             errorMessage = nil
             return true
         } catch RepositoryError.unauthorized {
@@ -430,6 +528,7 @@ class LibraryManager: ObservableObject {
 
         do {
             try await repository.deleteReview(reviewId: review.id)
+            persistCache()
             errorMessage = nil
             return true
         } catch RepositoryError.unauthorized {
