@@ -1,19 +1,122 @@
 import SwiftUI
 
+enum LibrarySortOption: String, CaseIterable, Identifiable {
+    case recent = "Mais recentes"
+    case titleAsc = "Título (A–Z)"
+    case authorAsc = "Autor (A–Z)"
+    case ratingDesc = "Melhor avaliação"
+    case status = "Estado de leitura"
+
+    var id: String { rawValue }
+}
+
+enum LibraryFilterAndSort {
+    static func apply(
+        books: [Book],
+        statusFilter: String,
+        searchQuery: String,
+        sortOption: LibrarySortOption
+    ) -> [Book] {
+        var filtered = statusFilter == "Todos"
+            ? books
+            : books.filter { $0.status.rawValue == statusFilter }
+
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQuery.isEmpty {
+            filtered = filtered.filter { book in
+                book.title.localizedCaseInsensitiveContains(trimmedQuery)
+                    || book.authors.joined(separator: " ").localizedCaseInsensitiveContains(trimmedQuery)
+                    || book.isbn.localizedCaseInsensitiveContains(trimmedQuery)
+            }
+        }
+
+        switch sortOption {
+        case .recent:
+            return filtered
+        case .titleAsc:
+            return filtered.sorted {
+                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            }
+        case .authorAsc:
+            return filtered.sorted { lhs, rhs in
+                let lhsAuthor = lhs.authors.first ?? ""
+                let rhsAuthor = rhs.authors.first ?? ""
+                let cmp = lhsAuthor.localizedCaseInsensitiveCompare(rhsAuthor)
+                if cmp == .orderedSame {
+                    return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+                }
+                return cmp == .orderedAscending
+            }
+        case .ratingDesc:
+            return filtered.sorted { lhs, rhs in
+                let lhsRating = lhs.userRating ?? -1
+                let rhsRating = rhs.userRating ?? -1
+                if lhsRating == rhsRating {
+                    return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+                }
+                return lhsRating > rhsRating
+            }
+        case .status:
+            let order = Dictionary(uniqueKeysWithValues: ReadingStatus.allCases.enumerated().map { ($1, $0) })
+            return filtered.sorted { lhs, rhs in
+                let lhsRank = order[lhs.status] ?? Int.max
+                let rhsRank = order[rhs.status] ?? Int.max
+                if lhsRank == rhsRank {
+                    return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+                }
+                return lhsRank < rhsRank
+            }
+        }
+    }
+}
+
+enum BookShareFormatter {
+    static func bookShareText(for book: Book, averageRating: Double? = nil) -> String {
+        let authorsText = book.authors.isEmpty
+            ? "Autor desconhecido"
+            : book.authors.joined(separator: ", ")
+        var lines = ["📚 \(book.title) — \(authorsText)"]
+        let cleanISBN = book.isbn.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanISBN.isEmpty {
+            lines.append("ISBN: \(cleanISBN)")
+        }
+        if let averageRating {
+            lines.append(String(format: "Avaliação: %.1f/5 ⭐", averageRating))
+        } else if let userRating = book.userRating {
+            lines.append("Avaliação: \(userRating)/5 ⭐")
+        }
+        lines.append("Partilhado via BookNest")
+        return lines.joined(separator: "\n")
+    }
+
+    static func reviewShareText(for review: Review) -> String {
+        let header: String
+        if let title = review.bookTitle, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            header = "⭐ \(review.rating)/5 — \(title)"
+        } else {
+            header = "⭐ \(review.rating)/5"
+        }
+        return "\(header)\n\"\(review.content)\"\n— \(review.username) (via BookNest)"
+    }
+}
+
 // MARK: - Aba 4: Biblioteca
 struct BibliotecaView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @State private var filtroSelecionado = "Todos"
+    @State private var textoPesquisa = ""
+    @State private var ordenacao: LibrarySortOption = .recent
     @State private var mostrarScanner = false
 
     let filtros = ["Todos", "Com interesse", "A ler", "Lido", "Desisti de ler"]
 
     var livrosFiltrados: [Book] {
-        if filtroSelecionado == "Todos" {
-            return libraryManager.books
-        } else {
-            return libraryManager.books.filter { $0.status.rawValue == filtroSelecionado }
-        }
+        LibraryFilterAndSort.apply(
+            books: libraryManager.books,
+            statusFilter: filtroSelecionado,
+            searchQuery: textoPesquisa,
+            sortOption: ordenacao
+        )
     }
 
     var body: some View {
@@ -64,7 +167,16 @@ struct BibliotecaView: View {
                         }
                         .listRowSeparator(.hidden)
                     } else if livrosFiltrados.isEmpty {
-                        Text(filtroSelecionado == "Todos" ? "A tua biblioteca está vazia. Adiciona livros!" : "Nenhum livro com este estado.")
+                        let emptyMessage: String = {
+                            let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                return "Nenhum livro encontrado para \"\(textoPesquisa)\"."
+                            }
+                            return filtroSelecionado == "Todos"
+                                ? "A tua biblioteca está vazia. Adiciona livros!"
+                                : "Nenhum livro com este estado."
+                        }()
+                        Text(emptyMessage)
                             .foregroundColor(.secondary)
                             .padding()
                             .listRowSeparator(.hidden)
@@ -104,11 +216,22 @@ struct BibliotecaView: View {
                 }
             }
             .navigationTitle("Biblioteca")
+            .searchable(text: $textoPesquisa, prompt: "Pesquisar na biblioteca...")
             .navigationDestination(for: Book.self) { livro in
                 LibraryBookDetailView(book: livro)
             }
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Menu {
+                        Picker("Ordenar por", selection: $ordenacao) {
+                            ForEach(LibrarySortOption.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+
                     Button {
                         mostrarScanner = true
                     } label: {
@@ -274,6 +397,13 @@ struct LibraryBookDetailView: View {
             .padding()
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                ShareLink(item: BookShareFormatter.bookShareText(for: currentBook, averageRating: averageRating)) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
+        }
         .task(id: book.id) {
             await libraryManager.refreshBookDetails(book: currentBook)
         }
@@ -581,6 +711,13 @@ struct BookDetailView: View {
         }
         .navigationTitle("Detalhes")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                ShareLink(item: BookShareFormatter.bookShareText(for: book, averageRating: averageRating)) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
+        }
         .task(id: book.id) {
             await loadBookReviews()
         }
@@ -892,6 +1029,13 @@ struct ReviewCardView: View {
                     }
                 }
                 Spacer()
+
+                ShareLink(item: BookShareFormatter.reviewShareText(for: review)) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .padding(4)
+                }
 
                 if isCurrentUserReview && (onEdit != nil || onDelete != nil) {
                     Menu {

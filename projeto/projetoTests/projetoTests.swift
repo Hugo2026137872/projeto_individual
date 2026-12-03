@@ -402,4 +402,69 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsedWrapped.count, 1)
         XCTAssertEqual(parsedWrapped.first?.title, "1984")
     }
+
+    func testLibraryFilterAndSort() {
+        let books = [
+            Book(id: "1", title: "Os Maias", authors: ["Eça de Queirós"], isbn: "9789720000001", coverURL: nil, status: .read, userRating: 5),
+            Book(id: "2", title: "A Piada Infinita", authors: ["David Foster Wallace"], isbn: "9789895821402", coverURL: nil, status: .reading, userRating: nil),
+            Book(id: "3", title: "Memorial do Convento", authors: ["José Saramago"], isbn: "9789720000003", coverURL: nil, status: .interested, userRating: 4)
+        ]
+
+        let byStatus = LibraryFilterAndSort.apply(books: books, statusFilter: "A ler", searchQuery: "", sortOption: .recent)
+        XCTAssertEqual(byStatus.map(\.id), ["2"])
+
+        let byISBN = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "9789895821402", sortOption: .recent)
+        XCTAssertEqual(byISBN.map(\.id), ["2"])
+
+        let byAuthorQuery = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "saramago", sortOption: .recent)
+        XCTAssertEqual(byAuthorQuery.map(\.id), ["3"])
+
+        let sortedTitle = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "", sortOption: .titleAsc)
+        XCTAssertEqual(sortedTitle.map(\.title), ["A Piada Infinita", "Memorial do Convento", "Os Maias"])
+
+        let sortedAuthor = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "", sortOption: .authorAsc)
+        XCTAssertEqual(sortedAuthor.map(\.id), ["2", "1", "3"])
+
+        let sortedRating = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "", sortOption: .ratingDesc)
+        XCTAssertEqual(sortedRating.map(\.id), ["1", "3", "2"])
+
+        let sortedStatus = LibraryFilterAndSort.apply(books: books, statusFilter: "Todos", searchQuery: "", sortOption: .status)
+        XCTAssertEqual(sortedStatus.map(\.id), ["3", "2", "1"])
+    }
+
+    func testBookAndReviewShareFormatting() {
+        let book = Book(id: "1", title: "Os Maias", authors: ["Eça de Queirós"], isbn: "9789720000001", coverURL: nil, status: .read, userRating: 5)
+        let bookText = BookShareFormatter.bookShareText(for: book, averageRating: 4.5)
+        XCTAssertTrue(bookText.contains("Os Maias — Eça de Queirós"))
+        XCTAssertTrue(bookText.contains("ISBN: 9789720000001"))
+        XCTAssertTrue(bookText.contains("4.5/5"))
+
+        let review = Review(bookId: "1", bookTitle: "Os Maias", username: "Hugo", content: "Clássico obrigatório.", rating: 5)
+        let reviewText = BookShareFormatter.reviewShareText(for: review)
+        XCTAssertTrue(reviewText.contains("5/5 — Os Maias"))
+        XCTAssertTrue(reviewText.contains("Clássico obrigatório."))
+        XCTAssertTrue(reviewText.contains("Hugo"))
+    }
+
+    func testLibraryExporterCSVAndJSON() throws {
+        let books = [
+            Book(id: "1", title: "Livro, \"Especial\"", authors: ["Autor A", "Autor B"], isbn: "123", coverURL: nil, status: .read, userRating: 5)
+        ]
+        let reviews = [
+            Review(bookId: "1", bookTitle: "Livro, \"Especial\"", username: "Hugo", content: "Ótimo", rating: 5)
+        ]
+
+        let csv = LibraryExporter.makeCSV(books: books)
+        XCTAssertTrue(csv.contains("id,title,authors,isbn,status,userRating,coverURL"))
+        XCTAssertTrue(csv.contains("\"Livro, \"\"Especial\"\"\""))
+        XCTAssertTrue(csv.contains("Autor A; Autor B"))
+
+        let jsonData = try LibraryExporter.makeJSONData(books: books, reviews: reviews, userName: "Hugo")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(LibraryExporter.ExportPayload.self, from: jsonData)
+        XCTAssertEqual(decoded.userName, "Hugo")
+        XCTAssertEqual(decoded.books.count, 1)
+        XCTAssertEqual(decoded.reviews.count, 1)
+    }
 }
