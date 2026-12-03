@@ -120,196 +120,34 @@ struct BibliotecaView: View {
         )
     }
 
+    private var removalDialogPresented: Binding<Bool> {
+        Binding(
+            get: { bookPendingRemoval != nil },
+            set: { if !$0 { bookPendingRemoval = nil } }
+        )
+    }
+
+    private var emptyListMessage: String {
+        let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return "Nenhum livro encontrado para \"\(textoPesquisa)\"."
+        }
+        return filtroSelecionado == "Todos"
+            ? "A tua biblioteca está vazia. Adiciona livros!"
+            : "Nenhum livro com este estado."
+    }
+
     var body: some View {
         NavigationStack(path: $libraryManager.libraryPath) {
             VStack {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-
-                    TextField("Pesquisar por título, autor ou ISBN...", text: $textoPesquisa)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-
-                    if !textoPesquisa.isEmpty {
-                        Button {
-                            textoPesquisa = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.secondary)
-                        }
-                        .accessibilityLabel("Limpar pesquisa")
-                    }
-                }
-                .padding()
-                .background(Color(UIColor.secondarySystemBackground))
-                .cornerRadius(12)
-                .padding(.horizontal)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(filtros, id: \.self) { filtro in
-                            Button {
-                                filtroSelecionado = filtro
-                                Haptics.selection()
-                            } label: {
-                                Text(filtro)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .frame(minHeight: 36)
-                                    .background(filtroSelecionado == filtro ? Color.bookNestButtonTint : Color(UIColor.secondarySystemBackground))
-                                    .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
-                                    .cornerRadius(20)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(filtroSelecionado == filtro ? .isSelected : [])
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                searchBar
+                statusFiltersBar
 
                 if let errorMessage = libraryManager.errorMessage {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Button("Tentar") {
-                            Task { await libraryManager.loadInitialData() }
-                        }
-                        .font(.caption.bold())
-                    }
-                    .padding(10)
-                    .background(Color.orange.opacity(0.12))
-                    .cornerRadius(10)
-                    .padding(.horizontal)
+                    errorBanner(errorMessage)
                 }
 
-                List {
-                    if libraryManager.isLoadingData && libraryManager.books.isEmpty {
-                        HStack {
-                            Spacer()
-                            ProgressView("A sincronizar biblioteca...")
-                            Spacer()
-                        }
-                        .listRowSeparator(.hidden)
-                    } else if livrosFiltrados.isEmpty {
-                        let emptyMessage: String = {
-                            let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !trimmed.isEmpty {
-                                return "Nenhum livro encontrado para \"\(textoPesquisa)\"."
-                            }
-                            return filtroSelecionado == "Todos"
-                                ? "A tua biblioteca está vazia. Adiciona livros!"
-                                : "Nenhum livro com este estado."
-                        }()
-                        Text(emptyMessage)
-                            .foregroundColor(.secondary)
-                            .padding()
-                            .listRowSeparator(.hidden)
-                    } else {
-                        ForEach(livrosFiltrados) { livro in
-                            NavigationLink(value: livro) {
-                                HStack(spacing: 12) {
-                                    BookCoverView(url: livro.coverURL, width: 50, height: 75, cornerRadius: 8)
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(livro.title)
-                                            .font(.headline)
-                                            .lineLimit(2)
-                                        Text(livro.authors.first ?? "Autor desconhecido")
-                                            .font(.subheadline)
-                                            .foregroundColor(.secondary)
-                                            .lineLimit(1)
-                                    }
-
-                                    Spacer()
-
-                                    Text(livro.status.rawValue)
-                                        .font(.caption)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(Color.bookNestAccent.opacity(0.1))
-                                        .foregroundColor(.bookNestAccent)
-                                        .cornerRadius(8)
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    bookPendingRemoval = livro
-                                } label: {
-                                    Label("Remover", systemImage: "trash")
-                                }
-                            }
-                            .swipeActions(edge: .leading) {
-                                if livro.status != .read {
-                                    Button {
-                                        libraryManager.updateStatus(for: livro.id, status: .read)
-                                        Haptics.success()
-                                    } label: {
-                                        Label("Lido", systemImage: "checkmark.circle")
-                                    }
-                                    .tint(.bookNestButtonTint)
-                                }
-                            }
-                            .contextMenu {
-                                ForEach(ReadingStatus.allCases, id: \.self) { status in
-                                    Button {
-                                        libraryManager.updateStatus(for: livro.id, status: status)
-                                        Haptics.selection()
-                                    } label: {
-                                        if livro.status == status {
-                                            Label(status.rawValue, systemImage: "checkmark")
-                                        } else {
-                                            Text(status.rawValue)
-                                        }
-                                    }
-                                }
-
-                                Divider()
-
-                                ShareLink(item: BookShareFormatter.bookShareText(for: livro)) {
-                                    Label("Partilhar", systemImage: "square.and.arrow.up")
-                                }
-
-                                Button(role: .destructive) {
-                                    bookPendingRemoval = livro
-                                } label: {
-                                    Label("Remover da biblioteca", systemImage: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollDismissesKeyboard(.interactively)
-                .refreshable {
-                    await libraryManager.loadInitialData()
-                }
-                .confirmationDialog(
-                    "Remover \"\(bookPendingRemoval?.title ?? "")\" da biblioteca?",
-                    isPresented: Binding(
-                        get: { bookPendingRemoval != nil },
-                        set: { if !$0 { bookPendingRemoval = nil } }
-                    ),
-                    titleVisibility: .visible
-                ) {
-                    Button("Remover", role: .destructive) {
-                        if let book = bookPendingRemoval {
-                            libraryManager.removeBook(bookId: book.id)
-                            Haptics.warning()
-                        }
-                        bookPendingRemoval = nil
-                    }
-                    Button("Cancelar", role: .cancel) {
-                        bookPendingRemoval = nil
-                    }
-                } message: {
-                    Text("O livro e o seu estado de leitura serão removidos da tua conta.")
-                }
+                booksList
             }
             .navigationTitle("Biblioteca")
             .navigationDestination(for: Book.self) { livro in
@@ -341,6 +179,197 @@ struct BibliotecaView: View {
             }
             .task {
                 await libraryManager.refreshBooks()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var searchBar: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+
+            TextField("Pesquisar por título, autor ou ISBN...", text: $textoPesquisa)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+
+            if !textoPesquisa.isEmpty {
+                Button {
+                    textoPesquisa = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                .accessibilityLabel("Limpar pesquisa")
+            }
+        }
+        .padding()
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(12)
+        .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private var statusFiltersBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(filtros, id: \.self) { filtro in
+                    Button {
+                        filtroSelecionado = filtro
+                        Haptics.selection()
+                    } label: {
+                        Text(filtro)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 36)
+                            .background(filtroSelecionado == filtro ? Color.bookNestButtonTint : Color(UIColor.secondarySystemBackground))
+                            .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
+                            .cornerRadius(20)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(filtroSelecionado == filtro ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    @ViewBuilder
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundColor(.primary)
+            Spacer()
+            Button("Tentar") {
+                Task { await libraryManager.loadInitialData() }
+            }
+            .font(.caption.bold())
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.12))
+        .cornerRadius(10)
+        .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private var booksList: some View {
+        List {
+            if libraryManager.isLoadingData && libraryManager.books.isEmpty {
+                HStack {
+                    Spacer()
+                    ProgressView("A sincronizar biblioteca...")
+                    Spacer()
+                }
+                .listRowSeparator(.hidden)
+            } else if livrosFiltrados.isEmpty {
+                Text(emptyListMessage)
+                    .foregroundColor(.secondary)
+                    .padding()
+                    .listRowSeparator(.hidden)
+            } else {
+                ForEach(livrosFiltrados) { livro in
+                    libraryRow(for: livro)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable {
+            await libraryManager.loadInitialData()
+        }
+        .confirmationDialog(
+            "Remover \"\(bookPendingRemoval?.title ?? "")\" da biblioteca?",
+            isPresented: removalDialogPresented,
+            titleVisibility: .visible
+        ) {
+            Button("Remover", role: .destructive) {
+                if let book = bookPendingRemoval {
+                    libraryManager.removeBook(bookId: book.id)
+                    Haptics.warning()
+                }
+                bookPendingRemoval = nil
+            }
+            Button("Cancelar", role: .cancel) {
+                bookPendingRemoval = nil
+            }
+        } message: {
+            Text("O livro e o seu estado de leitura serão removidos da tua conta.")
+        }
+    }
+
+    @ViewBuilder
+    private func libraryRow(for livro: Book) -> some View {
+        NavigationLink(value: livro) {
+            HStack(spacing: 12) {
+                BookCoverView(url: livro.coverURL, width: 50, height: 75, cornerRadius: 8)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(livro.title)
+                        .font(.headline)
+                        .lineLimit(2)
+                    Text(livro.authors.first ?? "Autor desconhecido")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Text(livro.status.rawValue)
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.bookNestAccent.opacity(0.1))
+                    .foregroundColor(.bookNestAccent)
+                    .cornerRadius(8)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                bookPendingRemoval = livro
+            } label: {
+                Label("Remover", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if livro.status != .read {
+                Button {
+                    libraryManager.updateStatus(for: livro.id, status: .read)
+                    Haptics.success()
+                } label: {
+                    Label("Lido", systemImage: "checkmark.circle")
+                }
+                .tint(.bookNestButtonTint)
+            }
+        }
+        .contextMenu {
+            ForEach(ReadingStatus.allCases, id: \.self) { status in
+                Button {
+                    libraryManager.updateStatus(for: livro.id, status: status)
+                    Haptics.selection()
+                } label: {
+                    if livro.status == status {
+                        Label(status.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(status.rawValue)
+                    }
+                }
+            }
+
+            Divider()
+
+            ShareLink(item: BookShareFormatter.bookShareText(for: livro)) {
+                Label("Partilhar", systemImage: "square.and.arrow.up")
+            }
+
+            Button(role: .destructive) {
+                bookPendingRemoval = livro
+            } label: {
+                Label("Remover da biblioteca", systemImage: "trash")
             }
         }
     }
