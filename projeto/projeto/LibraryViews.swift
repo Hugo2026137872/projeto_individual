@@ -328,6 +328,10 @@ struct LibraryBookDetailView: View {
                                     .padding(.leading, 4)
                             }
                         }
+
+                        Text("Fonte: \(currentBook.displaySource)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
                 }
 
@@ -546,7 +550,7 @@ struct ScanContainerView: View {
             }
             .overlay {
                 if isFetching {
-                    ProgressView("A pesquisar na Open Library...")
+                    ProgressView("A pesquisar livro...")
                         .padding()
                         .background(Color(UIColor.systemBackground).opacity(0.9))
                         .cornerRadius(10)
@@ -643,7 +647,7 @@ struct BookDetailView: View {
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     }
-                    Text("Dados obtidos através da Open Library. Adiciona este livro à tua biblioteca para acompanhar o progresso de leitura.")
+                    Text("Dados obtidos através de: \(book.displaySource). Adiciona este livro à tua biblioteca para acompanhar o progresso de leitura.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }

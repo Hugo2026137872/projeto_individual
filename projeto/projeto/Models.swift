@@ -26,6 +26,28 @@ struct Book: Identifiable, Codable, Hashable {
     let coverURL: URL?
     var status: ReadingStatus = .interested
     var userRating: Int? = nil
+    var source: String? = nil
+
+    var displaySource: String {
+        if let source {
+            let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        if let host = coverURL?.host?.lowercased() {
+            if host.contains("bnportugal") {
+                return "Biblioteca Nacional de Portugal"
+            }
+            if host.contains("porbase") {
+                return "PORBASE"
+            }
+            if host.contains("openlibrary") {
+                return "Open Library"
+            }
+        }
+        return "catálogo externo"
+    }
 }
 
 struct Review: Identifiable, Codable, Hashable {
