@@ -434,7 +434,6 @@ struct ReadingStatsView: View {
 
 struct MyReviewsListView: View {
     @EnvironmentObject var libraryManager: LibraryManager
-    @Environment(\.dismiss) private var dismiss
     @State private var editingReview: Review? = nil
 
     private func bookForReview(_ review: Review) -> Book {
@@ -1169,7 +1168,7 @@ struct DataManagementView: View {
                 } label: {
                     Label("Exportar CSV", systemImage: "doc.text")
                 }
-                .disabled(libraryManager.books.isEmpty && libraryManager.reviews.isEmpty)
+                .disabled(libraryManager.books.isEmpty)
 
                 Button {
                     do {

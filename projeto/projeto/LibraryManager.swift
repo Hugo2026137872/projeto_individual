@@ -193,12 +193,14 @@ class LibraryManager: ObservableObject {
             async let fetchedBooks = repository.fetchBooks()
             async let fetchedReviews = repository.fetchReviews()
             async let fetchedUserReviews = repository.fetchUserReviews()
-            self.books = try await fetchedBooks
+            let resolvedBooks = try await fetchedBooks
+            if pendingBookMutations == 0 {
+                self.books = resolvedBooks
+                lastBooksSyncAt = Date()
+            }
             self.reviews = try await fetchedReviews
             self.userReviews = try await fetchedUserReviews
-            let now = Date()
-            lastBooksSyncAt = now
-            lastUserReviewsSyncAt = now
+            lastUserReviewsSyncAt = Date()
             persistCache()
         } catch RepositoryError.unauthorized {
             clearLocalSession()
@@ -319,30 +321,41 @@ class LibraryManager: ObservableObject {
 
     func openSearchForISBN(_ isbn: String, resolvedBook: Book? = nil) {
         selectedTab = 1
-        pendingSearchQuery = isbn
         if let resolvedBook {
+            pendingSearchQuery = nil
             searchPath.append(resolvedBook)
+        } else {
+            pendingSearchQuery = isbn
         }
     }
 
     @discardableResult
     func addBook(_ book: Book) async -> Bool {
-        guard !books.contains(where: { $0.id == book.id }) else { return true }
+        let cleanISBN = OpenLibraryService.normalizeISBN(book.isbn)
+        let alreadyExists = books.contains { existing in
+            if existing.id == book.id { return true }
+            let existingISBN = OpenLibraryService.normalizeISBN(existing.isbn)
+            return !cleanISBN.isEmpty && !existingISBN.isEmpty && existingISBN == cleanISBN
+        }
+        guard !alreadyExists else { return true }
+
         books.append(book)
         pendingBookMutations += 1
-        defer { pendingBookMutations = max(0, pendingBookMutations - 1) }
 
         do {
             try await repository.saveBook(book)
             LibraryCacheStore.saveBooks(books)
             errorMessage = nil
+            pendingBookMutations = max(0, pendingBookMutations - 1)
             return true
         } catch RepositoryError.unauthorized {
+            pendingBookMutations = max(0, pendingBookMutations - 1)
             clearLocalSession()
             return false
         } catch {
             books.removeAll { $0.id == book.id }
             errorMessage = "Erro ao guardar livro no servidor: \(error.localizedDescription)"
+            pendingBookMutations = max(0, pendingBookMutations - 1)
             return false
         }
     }
