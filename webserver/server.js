@@ -99,11 +99,14 @@ function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;
+    let settled = false;
     const maxBytes = 1024 * 1024; // 1 MB
 
     req.on("data", (chunk) => {
+      if (settled) return;
       totalBytes += chunk.length;
       if (totalBytes > maxBytes) {
+        settled = true;
         reject(Object.assign(new Error("Payload too large"), { statusCode: 413 }));
         req.destroy();
         return;
@@ -112,19 +115,30 @@ function readRequestBody(req) {
     });
 
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       const text = Buffer.concat(chunks).toString("utf8").trim();
       if (!text) {
         resolve({});
         return;
       }
       try {
-        resolve(JSON.parse(text));
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          reject(Object.assign(new Error("JSON body must be an object"), { statusCode: 400 }));
+          return;
+        }
+        resolve(parsed);
       } catch {
         reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
       }
     });
 
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -160,7 +174,8 @@ function sanitizeBook(book) {
     isbn: book.isbn,
     coverURL: book.coverURL,
     status: book.status,
-    userRating: book.userRating
+    userRating: book.userRating,
+    source: book.source ?? null
   };
 }
 
@@ -218,6 +233,18 @@ function getAuthenticatedUser(req, db) {
   return db.users.find((u) => u.id === userId) || null;
 }
 
+function normalizeISBN(isbn) {
+  return String(isbn || "").replace(/[-\s]/g, "").trim().toUpperCase();
+}
+
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw Object.assign(new Error("Invalid URL encoding"), { statusCode: 400 });
+  }
+}
+
 function normalizeBook(input, userId) {
   if (!input || typeof input.id !== "string" || !input.id.trim()) {
     return { error: "Field 'id' is required and must be a non-empty string." };
@@ -235,7 +262,12 @@ function normalizeBook(input, userId) {
   const status = typeof input.status === "string" && VALID_STATUSES.has(input.status)
     ? input.status
     : "Com interesse";
-  const userRating = Number.isInteger(input.userRating) ? input.userRating : null;
+  const userRating = Number.isInteger(input.userRating) && input.userRating >= 1 && input.userRating <= 5
+    ? input.userRating
+    : null;
+  const source = typeof input.source === "string" && input.source.trim()
+    ? input.source.trim()
+    : null;
 
   return {
     book: {
@@ -246,7 +278,8 @@ function normalizeBook(input, userId) {
       isbn,
       coverURL,
       status,
-      userRating
+      userRating,
+      source
     }
   };
 }
@@ -300,20 +333,26 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
   const db = loadDatabase(dbPath);
 
   const server = http.createServer(async (req, res) => {
-    const requestUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-    const pathname = requestUrl.pathname.replace(/\/+$/, "") || "/";
-    const method = (req.method || "GET").toUpperCase();
-
-    if (!silent) {
-      console.log(`[${new Date().toISOString()}] ${method} ${pathname}`);
-    }
-
-    if (method === "OPTIONS") {
-      sendNoContent(res);
-      return;
-    }
-
     try {
+      let requestUrl;
+      try {
+        requestUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+      } catch {
+        sendJSON(res, 400, { error: "Malformed request URL." });
+        return;
+      }
+
+      const pathname = requestUrl.pathname.replace(/\/+$/, "") || "/";
+      const method = (req.method || "GET").toUpperCase();
+
+      if (!silent) {
+        console.log(`[${new Date().toISOString()}] ${method} ${pathname}`);
+      }
+
+      if (method === "OPTIONS") {
+        sendNoContent(res);
+        return;
+      }
       // Health check
       if (method === "GET" && (pathname === "/api/health" || pathname === "/health")) {
         sendJSON(res, 200, {
@@ -444,8 +483,9 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
           return;
         }
 
+        const cleanISBN = normalizeISBN(book.isbn);
         const existingIndex = db.books.findIndex(
-          (b) => b.userId === user.id && b.id === book.id
+          (b) => b.userId === user.id && (b.id === book.id || (cleanISBN && normalizeISBN(b.isbn) === cleanISBN))
         );
         if (existingIndex === -1) {
           db.books.push(book);
@@ -466,7 +506,7 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
         }
 
         const encodedId = pathname.slice("/api/books/".length);
-        const bookId = decodeURIComponent(encodedId);
+        const bookId = safeDecodeURIComponent(encodedId);
         if (!bookId) {
           sendJSON(res, 400, { error: "Missing book ID." });
           return;
@@ -596,6 +636,12 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
           return;
         }
 
+        const existingReview = db.reviews.find((r) => r.id === review.id && r.userId === user.id);
+        if (existingReview) {
+          sendJSON(res, 200, sanitizeReview(existingReview, user.id));
+          return;
+        }
+
         db.reviews.unshift(review);
         syncBookRatingForUser(db, user.id, review.bookId);
 
@@ -613,7 +659,7 @@ export function createServer({ dbPath = DEFAULT_DB_PATH, silent = false } = {}) 
         }
 
         const encodedId = pathname.slice("/api/reviews/".length);
-        const reviewId = decodeURIComponent(encodedId);
+        const reviewId = safeDecodeURIComponent(encodedId);
         if (!reviewId) {
           sendJSON(res, 400, { error: "Missing review ID." });
           return;

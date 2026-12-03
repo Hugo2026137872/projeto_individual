@@ -346,3 +346,131 @@ test("BookNest auth, multi-user library isolation, and reviews", async () => {
     await cleanup();
   }
 });
+
+test("BookNest API edge cases & bug regressions", async () => {
+  const { baseURL, cleanup } = await startTestServer();
+  try {
+    const regRes = await fetch(`${baseURL}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Ana Costa",
+        email: "ana@example.com",
+        password: "password123"
+      })
+    });
+    assert.equal(regRes.status, 201);
+    const { token } = await regRes.json();
+
+    // 1. Non-object JSON body returns 400 (not 500)
+    const nullBodyRes = await fetch(`${baseURL}/books`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: "null"
+    });
+    assert.equal(nullBodyRes.status, 400);
+
+    const arrayBodyRes = await fetch(`${baseURL}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "[]"
+    });
+    assert.equal(arrayBodyRes.status, 400);
+
+    // 2. Malformed URL encoding returns 400 (not 500)
+    const badEncodingRes = await fetch(`${baseURL}/books/%E0%A4%A`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(badEncodingRes.status, 400);
+
+    // 3. Book.source is preserved and out-of-range userRating is nulled
+    const bnpBook = {
+      id: "9789895821402",
+      title: "A Piada Infinita",
+      authors: ["Wallace, David Foster"],
+      isbn: "978-989-582-140-2",
+      coverURL: null,
+      status: "A ler",
+      userRating: 99,
+      source: "Biblioteca Nacional de Portugal"
+    };
+    const addRes = await fetch(`${baseURL}/books`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(bnpBook)
+    });
+    assert.equal(addRes.status, 201);
+    const added = await addRes.json();
+    assert.equal(added.source, "Biblioteca Nacional de Portugal");
+    assert.equal(added.userRating, null);
+
+    // 4. Duplicate book with different id but same normalized ISBN returns existing 200
+    const dupRes = await fetch(`${baseURL}/books`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        id: "OL-WORK-999",
+        title: "A Piada Infinita",
+        authors: ["David Foster Wallace"],
+        isbn: "9789895821402",
+        coverURL: null,
+        status: "Com interesse"
+      })
+    });
+    assert.equal(dupRes.status, 200);
+    const allBooks = await (await fetch(`${baseURL}/books`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })).json();
+    assert.equal(allBooks.length, 1);
+    assert.equal(allBooks[0].source, "Biblioteca Nacional de Portugal");
+
+    // 5. Retrying POST /api/reviews with same id is idempotent (200, no duplicate)
+    const reviewId = "11111111-1111-1111-1111-111111111111";
+    const r1 = await fetch(`${baseURL}/reviews`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        id: reviewId,
+        bookId: bnpBook.id,
+        bookTitle: bnpBook.title,
+        content: "Obra monumental.",
+        rating: 5
+      })
+    });
+    assert.equal(r1.status, 201);
+
+    const r2 = await fetch(`${baseURL}/reviews`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        id: reviewId,
+        bookId: bnpBook.id,
+        bookTitle: bnpBook.title,
+        content: "Obra monumental.",
+        rating: 5
+      })
+    });
+    assert.equal(r2.status, 200);
+    const reviews = await (await fetch(`${baseURL}/reviews?mine=true`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })).json();
+    assert.equal(reviews.length, 1);
+  } finally {
+    await cleanup();
+  }
+});
