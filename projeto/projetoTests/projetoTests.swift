@@ -224,57 +224,74 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
     }
 
-    func testAppleBooksJSONParsing() {
+    func testGoogleBooksJSONParsing() {
         let jsonWithISBN = """
         {
-          "resultCount": 1,
-          "results": [
+          "totalItems": 1,
+          "items": [
             {
-              "trackId": 987654,
-              "trackName": "Os Maias",
-              "artistName": "Eça de Queirós",
-              "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/aa/bb/cc/cover.jpg/100x100bb.jpg"
+              "id": "abc123",
+              "volumeInfo": {
+                "title": "A Piada Infinita",
+                "authors": ["David Foster Wallace"],
+                "industryIdentifiers": [
+                  { "type": "ISBN_10", "identifier": "9897223456" },
+                  { "type": "ISBN_13", "identifier": "978-989-722-345-7" }
+                ],
+                "imageLinks": {
+                  "thumbnail": "http://books.google.com/books/content?id=abc123&printsec=frontcover&img=1&zoom=1"
+                }
+              }
             }
           ]
         }
         """.data(using: .utf8)!
 
-        let parsedWithISBN = OpenLibraryService.parseAppleBooksJSON(from: jsonWithISBN, fallbackISBN: "9789722036511")
+        let parsedWithISBN = OpenLibraryService.parseGoogleBooksJSON(from: jsonWithISBN)
         XCTAssertEqual(parsedWithISBN.count, 1)
-        XCTAssertEqual(parsedWithISBN.first?.id, "9789722036511")
-        XCTAssertEqual(parsedWithISBN.first?.isbn, "9789722036511")
-        XCTAssertEqual(parsedWithISBN.first?.title, "Os Maias")
-        XCTAssertEqual(parsedWithISBN.first?.authors, ["Eça de Queirós"])
+        XCTAssertEqual(parsedWithISBN.first?.id, "9789897223457")
+        XCTAssertEqual(parsedWithISBN.first?.isbn, "9789897223457")
+        XCTAssertEqual(parsedWithISBN.first?.title, "A Piada Infinita")
+        XCTAssertEqual(parsedWithISBN.first?.authors, ["David Foster Wallace"])
         XCTAssertEqual(
             parsedWithISBN.first?.coverURL?.absoluteString,
-            "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/aa/bb/cc/cover.jpg/600x600bb.jpg"
+            "https://books.google.com/books/content?id=abc123&printsec=frontcover&img=1&zoom=1"
         )
 
-        let jsonWithoutAuthor = """
+        let jsonWithoutAuthorOrISBN = """
         {
-          "resultCount": 1,
-          "results": [
+          "totalItems": 1,
+          "items": [
             {
-              "trackId": 123456,
-              "trackName": "Livro Sem Autor"
+              "id": "vol123",
+              "volumeInfo": {
+                "title": "Livro Sem Autor"
+              }
             }
           ]
         }
         """.data(using: .utf8)!
 
-        let parsedWithoutISBN = OpenLibraryService.parseAppleBooksJSON(from: jsonWithoutAuthor, fallbackISBN: nil)
+        let parsedWithoutISBN = OpenLibraryService.parseGoogleBooksJSON(from: jsonWithoutAuthorOrISBN, fallbackISBN: nil)
         XCTAssertEqual(parsedWithoutISBN.count, 1)
-        XCTAssertEqual(parsedWithoutISBN.first?.id, "apple-123456")
+        XCTAssertEqual(parsedWithoutISBN.first?.id, "gbooks-vol123")
         XCTAssertEqual(parsedWithoutISBN.first?.isbn, "")
         XCTAssertEqual(parsedWithoutISBN.first?.authors, ["Autor Desconhecido"])
 
         let emptyJSON = """
         {
-          "resultCount": 0,
-          "results": []
+          "totalItems": 0,
+          "items": []
         }
         """.data(using: .utf8)!
-        XCTAssertTrue(OpenLibraryService.parseAppleBooksJSON(from: emptyJSON).isEmpty)
+        XCTAssertTrue(OpenLibraryService.parseGoogleBooksJSON(from: emptyJSON).isEmpty)
+
+        let missingItemsJSON = """
+        {
+          "totalItems": 0
+        }
+        """.data(using: .utf8)!
+        XCTAssertTrue(OpenLibraryService.parseGoogleBooksJSON(from: missingItemsJSON).isEmpty)
     }
 
     func testBarcodeImageReaderExtractBestISBN() {

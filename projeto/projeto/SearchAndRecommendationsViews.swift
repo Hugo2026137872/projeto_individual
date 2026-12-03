@@ -114,7 +114,7 @@ struct PesquisarView: View {
                                 Text("Escreva algo para pesquisar na Open Library.")
                                     .foregroundColor(.secondary)
                             } else if OpenLibraryService.isISBNQuery(textoPesquisa) {
-                                Text("Este ISBN não foi encontrado na Open Library nem na Apple Books. Pesquisa pelo título ou autor.")
+                                Text("Este ISBN não foi encontrado na Open Library nem no Google Books. Pesquisa pelo título ou autor.")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             } else {
