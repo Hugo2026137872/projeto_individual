@@ -917,33 +917,35 @@ struct DataManagementView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                Task {
-                    isProcessingImport = true
-                    defer { isProcessingImport = false }
-
-                    let didAccess = url.startAccessingSecurityScopedResource()
-                    defer {
-                        if didAccess {
-                            url.stopAccessingSecurityScopedResource()
-                        }
-                    }
-
-                    do {
-                        let data = try Data(contentsOf: url)
-                        let parsedBooks = try LibraryImporter.parse(data: data, fileExtension: url.pathExtension)
-                        let summary = await libraryManager.importBooks(parsedBooks)
-                        if summary.failedCount > 0 {
-                            feedbackMessage = "Importados \(summary.importedCount) livro(s), \(summary.skippedCount) ignorado(s) por já existirem, \(summary.failedCount) falharam."
-                        } else {
-                            feedbackMessage = "Importados \(summary.importedCount) livro(s) (\(summary.skippedCount) já existiam)."
-                        }
-                    } catch {
-                        feedbackMessage = error.localizedDescription
-                    }
-                }
+                Task { await handleImportFile(url: url) }
             case .failure(let error):
                 feedbackMessage = "Erro ao selecionar ficheiro: \(error.localizedDescription)"
             }
         }
+    }
+
+    @MainActor
+    private func handleImportFile(url: URL) async {
+        isProcessingImport = true
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let parsedBooks = try LibraryImporter.parse(data: data, fileExtension: url.pathExtension)
+            let summary = await libraryManager.importBooks(parsedBooks)
+            if summary.failedCount > 0 {
+                feedbackMessage = "Importados \(summary.importedCount) livro(s), \(summary.skippedCount) ignorado(s) por já existirem, \(summary.failedCount) falharam."
+            } else {
+                feedbackMessage = "Importados \(summary.importedCount) livro(s) (\(summary.skippedCount) já existiam)."
+            }
+        } catch {
+            feedbackMessage = error.localizedDescription
+        }
+        isProcessingImport = false
     }
 }
