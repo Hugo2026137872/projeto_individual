@@ -111,13 +111,18 @@ struct DataScannerRepresentable: UIViewControllerRepresentable {
     
     class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let parent: DataScannerRepresentable
-        
+        private var didCapture = false
+
         init(_ parent: DataScannerRepresentable) {
             self.parent = parent
         }
-        
+
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            guard !didCapture else { return }
             if case .barcode(let barcode) = item, let value = barcode.payloadStringValue {
+                didCapture = true
+                dataScanner.stopScanning()
+                Haptics.success()
                 parent.scannedISBN = value
                 parent.dismiss()
             }

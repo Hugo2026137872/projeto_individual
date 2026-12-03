@@ -239,7 +239,7 @@ struct AuthView: View {
     }
 }
 
-final class BookCoverImageCache {
+final class BookCoverImageCache: @unchecked Sendable {
     struct CacheMetadata: Codable {
         let etag: String?
         let lastModified: String?
@@ -273,6 +273,11 @@ final class BookCoverImageCache {
 
     private func metadataFileURL(for key: String) -> URL {
         cacheDirectory.appendingPathComponent("\(key).meta.json")
+    }
+
+    func memoryCachedImage(for url: URL) -> UIImage? {
+        let key = cacheKey(for: url)
+        return memoryCache.object(forKey: key as NSString)
     }
 
     func cachedImage(for url: URL) -> UIImage? {
@@ -339,6 +344,7 @@ struct BookCoverView: View {
     var contentMode: ContentMode = .fill
 
     @State private var loadedImage: UIImage? = nil
+    @State private var loadedURL: URL? = nil
     @State private var loadFailed = false
     @State private var isLoading = false
 
@@ -351,7 +357,10 @@ struct BookCoverView: View {
     }
 
     private var displayedImage: UIImage? {
-        loadedImage ?? url.flatMap { BookCoverImageCache.shared.cachedImage(for: $0) }
+        if let loadedImage, loadedURL == url {
+            return loadedImage
+        }
+        return url.flatMap { BookCoverImageCache.shared.memoryCachedImage(for: $0) }
     }
 
     var body: some View {
@@ -383,13 +392,33 @@ struct BookCoverView: View {
     private func loadCover() async {
         guard let url else {
             loadedImage = nil
+            loadedURL = nil
             loadFailed = true
             isLoading = false
             return
         }
 
-        if let cached = BookCoverImageCache.shared.cachedImage(for: url) {
+        if loadedURL != url {
+            loadedImage = nil
+            loadedURL = nil
+            loadFailed = false
+        }
+
+        let memoryCached = BookCoverImageCache.shared.memoryCachedImage(for: url)
+        let cached: UIImage?
+        if let memoryCached {
+            cached = memoryCached
+        } else {
+            cached = await Task.detached(priority: .userInitiated) {
+                BookCoverImageCache.shared.cachedImage(for: url)
+            }.value
+        }
+
+        if Task.isCancelled { return }
+
+        if let cached {
             loadedImage = cached
+            loadedURL = url
             loadFailed = false
 
             let meta = BookCoverImageCache.shared.cachedMetadata(for: url)
@@ -407,6 +436,7 @@ struct BookCoverView: View {
                     if (200..<300).contains(http.statusCode), let refreshed = UIImage(data: data) {
                         BookCoverImageCache.shared.store(imageData: data, image: refreshed, response: http, for: url)
                         loadedImage = refreshed
+                        loadedURL = url
                     }
                 }
             } catch {
@@ -429,12 +459,17 @@ struct BookCoverView: View {
                let image = UIImage(data: data) {
                 BookCoverImageCache.shared.store(imageData: data, image: image, response: http, for: url)
                 loadedImage = image
+                loadedURL = url
                 loadFailed = false
             } else {
+                loadedImage = nil
+                loadedURL = nil
                 loadFailed = true
             }
         } catch {
             if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
+                loadedImage = nil
+                loadedURL = nil
                 loadFailed = true
             }
         }
