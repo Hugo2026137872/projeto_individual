@@ -136,25 +136,30 @@ struct BibliotecaView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(.gray)
                         }
+                        .accessibilityLabel("Limpar pesquisa")
                     }
                 }
                 .padding()
-                .background(Color.gray.opacity(0.1))
+                .background(Color(UIColor.secondarySystemBackground))
                 .cornerRadius(12)
                 .padding(.horizontal)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(filtros, id: \.self) { filtro in
-                            Text(filtro)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(filtroSelecionado == filtro ? Color.green.opacity(0.8) : Color.gray.opacity(0.1))
-                                .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
-                                .cornerRadius(20)
-                                .onTapGesture {
-                                    filtroSelecionado = filtro
-                                }
+                            Button {
+                                filtroSelecionado = filtro
+                            } label: {
+                                Text(filtro)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .frame(minHeight: 36)
+                                    .background(filtroSelecionado == filtro ? Color.green : Color(UIColor.secondarySystemBackground))
+                                    .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
+                                    .cornerRadius(20)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(filtroSelecionado == filtro ? .isSelected : [])
                         }
                     }
                     .padding(.horizontal)
@@ -251,12 +256,14 @@ struct BibliotecaView: View {
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
                     }
+                    .accessibilityLabel("Ordenar biblioteca")
 
                     Button {
                         mostrarScanner = true
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .accessibilityLabel("Adicionar livro")
                 }
             }
             .sheet(isPresented: $mostrarScanner) {
@@ -426,6 +433,7 @@ struct LibraryBookDetailView: View {
                 ShareLink(item: BookShareFormatter.bookShareText(for: currentBook, averageRating: averageRating)) {
                     Image(systemName: "square.and.arrow.up")
                 }
+                .accessibilityLabel("Partilhar livro")
             }
         }
         .task(id: book.id) {
@@ -731,7 +739,7 @@ struct BookDetailView: View {
                         .padding()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(UIColor.darkGray))
+                    .tint(.green)
                     .disabled(isAddingBook)
                 }
             }
@@ -744,6 +752,7 @@ struct BookDetailView: View {
                 ShareLink(item: BookShareFormatter.bookShareText(for: book, averageRating: averageRating)) {
                     Image(systemName: "square.and.arrow.up")
                 }
+                .accessibilityLabel("Partilhar livro")
             }
         }
         .task(id: book.id) {
@@ -802,7 +811,7 @@ struct EcraSucessoView: View {
                     .frame(width: 120, height: 120)
                 Image(systemName: "book.closed.fill")
                     .font(.system(size: 50))
-                    .foregroundColor(Color(UIColor.darkGray))
+                    .foregroundColor(.green)
 
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 30))
@@ -834,7 +843,7 @@ struct EcraSucessoView: View {
                         .padding()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(UIColor.darkGray))
+                .tint(.green)
 
                 Button(action: {
                     dismiss()
@@ -845,7 +854,7 @@ struct EcraSucessoView: View {
                         .padding()
                 }
                 .buttonStyle(.bordered)
-                .foregroundColor(Color(UIColor.darkGray))
+                .foregroundColor(.primary)
             }
             .padding(.horizontal)
             .padding(.bottom, 20)
@@ -892,14 +901,19 @@ struct WriteReviewView: View {
                     Text("Avaliação")
                         .font(.headline)
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 4) {
                         ForEach(1...5, id: \.self) { star in
-                            Image(systemName: star <= rating ? "star.fill" : "star")
-                                .font(.title)
-                                .foregroundColor(star <= rating ? .yellow : .gray.opacity(0.4))
-                                .onTapGesture {
-                                    rating = star
-                                }
+                            Button {
+                                rating = star
+                            } label: {
+                                Image(systemName: star <= rating ? "star.fill" : "star")
+                                    .font(.title)
+                                    .foregroundColor(star <= rating ? .yellow : .gray.opacity(0.4))
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(star) \(star == 1 ? "estrela" : "estrelas")")
+                            .accessibilityAddTraits(star == rating ? .isSelected : [])
                         }
 
                         Text("\(rating)/5")
@@ -964,7 +978,7 @@ struct WriteReviewView: View {
                     .padding()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(UIColor.darkGray))
+                .tint(.green)
                 .disabled(isSubmitting || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding()
@@ -1064,6 +1078,7 @@ struct ReviewCardView: View {
                         .foregroundColor(.secondary)
                         .padding(4)
                 }
+                .accessibilityLabel("Partilhar avaliação")
 
                 if isCurrentUserReview && (onEdit != nil || onDelete != nil) {
                     Menu {
@@ -1087,6 +1102,7 @@ struct ReviewCardView: View {
                             .foregroundColor(.secondary)
                             .padding(4)
                     }
+                    .accessibilityLabel("Opções da avaliação")
                 }
             }
 

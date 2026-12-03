@@ -45,29 +45,34 @@ struct PesquisarView: View {
                             } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundColor(.gray)
                             }
+                            .accessibilityLabel("Limpar pesquisa")
                         }
                     }
                     .padding()
-                    .background(Color.gray.opacity(0.1))
+                    .background(Color(UIColor.secondarySystemBackground))
                     .cornerRadius(12)
                     .padding(.horizontal)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
                             ForEach(filtros, id: \.self) { filtro in
-                                Text(filtro)
-                                    .font(.subheadline)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(filtroSelecionado == filtro ? Color(UIColor.darkGray) : Color.gray.opacity(0.1))
-                                    .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
-                                    .cornerRadius(20)
-                                    .onTapGesture {
-                                        filtroSelecionado = filtro
-                                        if !textoPesquisa.isEmpty {
-                                            Task { await realizarPesquisa() }
-                                        }
+                                Button {
+                                    filtroSelecionado = filtro
+                                    if !textoPesquisa.isEmpty {
+                                        Task { await realizarPesquisa() }
                                     }
+                                } label: {
+                                    Text(filtro)
+                                        .font(.subheadline)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 8)
+                                        .frame(minHeight: 36)
+                                        .background(filtroSelecionado == filtro ? Color.green : Color(UIColor.secondarySystemBackground))
+                                        .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
+                                        .cornerRadius(20)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(filtroSelecionado == filtro ? .isSelected : [])
                             }
                         }
                         .padding(.horizontal)
