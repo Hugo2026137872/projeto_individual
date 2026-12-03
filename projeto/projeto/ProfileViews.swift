@@ -1,8 +1,10 @@
+import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - Aba 5: Perfil
 private enum ProfileDestination: Hashable {
+    case stats
     case reviews
     case likes
     case settings
@@ -10,8 +12,80 @@ private enum ProfileDestination: Hashable {
     case dataManagement
 }
 
+struct ReadingStats {
+    struct StatusCount: Identifiable, Equatable {
+        let status: ReadingStatus
+        let count: Int
+        var id: String { status.rawValue }
+    }
+
+    struct RatingBucket: Identifiable, Equatable {
+        let stars: Int
+        let count: Int
+        var id: Int { stars }
+    }
+
+    let totalBooks: Int
+    let readCount: Int
+    let readingCount: Int
+    let interestedCount: Int
+    let droppedCount: Int
+    let averageRating: Double?
+    let statusBreakdown: [StatusCount]
+    let ratingDistribution: [RatingBucket]
+
+    static func compute(books: [Book], userReviews: [Review]) -> ReadingStats {
+        var countsByStatus: [ReadingStatus: Int] = [:]
+        for book in books {
+            countsByStatus[book.status, default: 0] += 1
+        }
+
+        let breakdown = ReadingStatus.allCases.map { status in
+            StatusCount(status: status, count: countsByStatus[status, default: 0])
+        }
+
+        let bookRatings = books.compactMap(\.userRating).filter { (1...5).contains($0) }
+        let ratings = bookRatings.isEmpty
+            ? userReviews.map(\.rating).filter { (1...5).contains($0) }
+            : bookRatings
+
+        let average: Double? = ratings.isEmpty
+            ? nil
+            : Double(ratings.reduce(0, +)) / Double(ratings.count)
+
+        var ratingCounts: [Int: Int] = [:]
+        for rating in ratings {
+            ratingCounts[rating, default: 0] += 1
+        }
+        let distribution = (1...5).map { stars in
+            RatingBucket(stars: stars, count: ratingCounts[stars, default: 0])
+        }
+
+        return ReadingStats(
+            totalBooks: books.count,
+            readCount: countsByStatus[.read, default: 0],
+            readingCount: countsByStatus[.reading, default: 0],
+            interestedCount: countsByStatus[.interested, default: 0],
+            droppedCount: countsByStatus[.dropped, default: 0],
+            averageRating: average,
+            statusBreakdown: breakdown,
+            ratingDistribution: distribution
+        )
+    }
+
+    func goalProgress(target: Int) -> Double {
+        let safeTarget = max(1, target)
+        return min(1.0, Double(readCount) / Double(safeTarget))
+    }
+}
+
 struct PerfilView: View {
     @EnvironmentObject var libraryManager: LibraryManager
+    @AppStorage("booknest_annual_reading_goal") private var annualGoal: Int = 12
+
+    private var stats: ReadingStats {
+        ReadingStats.compute(books: libraryManager.books, userReviews: libraryManager.userReviews)
+    }
 
     var body: some View {
         NavigationStack(path: $libraryManager.profilePath) {
@@ -35,6 +109,36 @@ struct PerfilView: View {
                     .padding(.vertical, 8)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+
+                    Section(header: Text("Objetivo e Estatísticas")) {
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .stroke(Color.gray.opacity(0.2), lineWidth: 5)
+                                Circle()
+                                    .trim(from: 0, to: stats.goalProgress(target: annualGoal))
+                                    .stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Text("\(Int((stats.goalProgress(target: annualGoal) * 100).rounded()))%")
+                                    .font(.caption2.bold())
+                            }
+                            .frame(width: 44, height: 44)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Meta de leitura")
+                                    .font(.headline)
+                                Text("\(stats.readCount) de \(annualGoal) livros lidos")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+
+                        NavigationLink(value: ProfileDestination.stats) {
+                            Label("Estatísticas e gráficos", systemImage: "chart.bar.xaxis")
+                        }
+                    }
 
                     Section {
                         Button(action: { libraryManager.selectedTab = 3 }) {
@@ -78,6 +182,8 @@ struct PerfilView: View {
             }
             .navigationDestination(for: ProfileDestination.self) { destination in
                 switch destination {
+                case .stats:
+                    ReadingStatsView()
                 case .reviews:
                     MyReviewsListView()
                 case .likes:
@@ -90,6 +196,177 @@ struct PerfilView: View {
                     DataManagementView()
                 }
             }
+        }
+    }
+}
+
+struct ReadingStatsView: View {
+    @EnvironmentObject var libraryManager: LibraryManager
+    @AppStorage("booknest_annual_reading_goal") private var annualGoal: Int = 12
+
+    private var stats: ReadingStats {
+        ReadingStats.compute(books: libraryManager.books, userReviews: libraryManager.userReviews)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Meta Anual de Leitura")
+                        .font(.headline)
+
+                    HStack(spacing: 18) {
+                        ZStack {
+                            Circle()
+                                .stroke(Color.gray.opacity(0.2), lineWidth: 10)
+                            Circle()
+                                .trim(from: 0, to: stats.goalProgress(target: annualGoal))
+                                .stroke(Color.green, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            VStack(spacing: 2) {
+                                Text("\(stats.readCount)/\(annualGoal)")
+                                    .font(.headline.bold())
+                                Text("\(Int((stats.goalProgress(target: annualGoal) * 100).rounded()))%")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .frame(width: 82, height: 82)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            if stats.readCount >= annualGoal {
+                                Text("Meta atingida! Parabéns!")
+                                    .font(.subheadline.bold())
+                                    .foregroundColor(.green)
+                            } else {
+                                Text("Faltam \(annualGoal - stats.readCount) livro(s) para atingir a meta.")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Stepper("Meta: \(annualGoal) livros", value: $annualGoal, in: 1...200)
+                                .font(.subheadline)
+                        }
+                    }
+                }
+                .padding()
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(14)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    statCard(title: "Total de livros", value: "\(stats.totalBooks)", icon: "books.vertical.fill", color: .green)
+                    statCard(title: "Lidos", value: "\(stats.readCount)", icon: "checkmark.circle.fill", color: .green)
+                    statCard(title: "A ler", value: "\(stats.readingCount)", icon: "book.fill", color: .blue)
+                    statCard(
+                        title: "Avaliação média",
+                        value: stats.averageRating.map { String(format: "%.1f ★", $0) } ?? "—",
+                        icon: "star.fill",
+                        color: .yellow
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Livros por estado")
+                        .font(.headline)
+
+                    if stats.totalBooks == 0 {
+                        Text("Adiciona livros à tua biblioteca para veres o gráfico por estado.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Chart(stats.statusBreakdown) { item in
+                            BarMark(
+                                x: .value("Estado", shortLabel(for: item.status)),
+                                y: .value("Livros", item.count)
+                            )
+                            .foregroundStyle(color(for: item.status))
+                            .cornerRadius(6)
+                            .annotation(position: .top) {
+                                if item.count > 0 {
+                                    Text("\(item.count)")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                        .frame(height: 200)
+                    }
+                }
+                .padding()
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(14)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Distribuição de avaliações")
+                        .font(.headline)
+
+                    let hasRatings = stats.ratingDistribution.contains { $0.count > 0 }
+                    if !hasRatings {
+                        Text("Avalia livros para veres a distribuição das tuas estrelas.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Chart(stats.ratingDistribution) { bucket in
+                            BarMark(
+                                x: .value("Estrelas", "\(bucket.stars)★"),
+                                y: .value("Quantidade", bucket.count)
+                            )
+                            .foregroundStyle(Color.yellow)
+                            .cornerRadius(6)
+                            .annotation(position: .top) {
+                                if bucket.count > 0 {
+                                    Text("\(bucket.count)")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                        .frame(height: 180)
+                    }
+                }
+                .padding()
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(14)
+            }
+            .padding()
+        }
+        .navigationTitle("Estatísticas")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: icon)
+                    .foregroundColor(color)
+                Spacer()
+            }
+            Text(value)
+                .font(.title2.bold())
+            Text(title)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding()
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(12)
+    }
+
+    private func shortLabel(for status: ReadingStatus) -> String {
+        switch status {
+        case .interested: return "Interesse"
+        case .reading: return "A ler"
+        case .read: return "Lido"
+        case .dropped: return "Desisti"
+        }
+    }
+
+    private func color(for status: ReadingStatus) -> Color {
+        switch status {
+        case .interested: return .orange
+        case .reading: return .blue
+        case .read: return .green
+        case .dropped: return .gray
         }
     }
 }

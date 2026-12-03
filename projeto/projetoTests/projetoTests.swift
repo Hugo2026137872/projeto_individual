@@ -566,4 +566,29 @@ final class projetoTests: XCTestCase {
         XCTAssertNil(clearedRequest.value(forHTTPHeaderField: "If-None-Match"))
         XCTAssertNil(clearedRequest.value(forHTTPHeaderField: "If-Modified-Since"))
     }
+
+    func testReadingStatsComputationAndGoalProgress() {
+        let books = [
+            Book(id: "1", title: "Livro 1", authors: ["Autor"], isbn: "1", coverURL: nil, status: .read, userRating: 5),
+            Book(id: "2", title: "Livro 2", authors: ["Autor"], isbn: "2", coverURL: nil, status: .read, userRating: 4),
+            Book(id: "3", title: "Livro 3", authors: ["Autor"], isbn: "3", coverURL: nil, status: .reading, userRating: nil),
+            Book(id: "4", title: "Livro 4", authors: ["Autor"], isbn: "4", coverURL: nil, status: .interested, userRating: nil),
+            Book(id: "5", title: "Livro 5", authors: ["Autor"], isbn: "5", coverURL: nil, status: .dropped, userRating: 2)
+        ]
+
+        let stats = ReadingStats.compute(books: books, userReviews: [])
+        XCTAssertEqual(stats.totalBooks, 5)
+        XCTAssertEqual(stats.readCount, 2)
+        XCTAssertEqual(stats.readingCount, 1)
+        XCTAssertEqual(stats.interestedCount, 1)
+        XCTAssertEqual(stats.droppedCount, 1)
+        XCTAssertEqual(stats.averageRating ?? 0, 11.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(stats.ratingDistribution.first(where: { $0.stars == 5 })?.count, 1)
+        XCTAssertEqual(stats.ratingDistribution.first(where: { $0.stars == 4 })?.count, 1)
+        XCTAssertEqual(stats.ratingDistribution.first(where: { $0.stars == 3 })?.count, 0)
+        XCTAssertEqual(stats.ratingDistribution.first(where: { $0.stars == 2 })?.count, 1)
+
+        XCTAssertEqual(stats.goalProgress(target: 4), 0.5, accuracy: 0.001)
+        XCTAssertEqual(stats.goalProgress(target: 1), 1.0, accuracy: 0.001)
+    }
 }
