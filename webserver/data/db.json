@@ -34,10 +34,20 @@
       "email": "teste@teste",
       "passwordHash": "58db2383e4bf92db99c7a67a4d416b3d:6c28bd5984e9e7e06d76b321720192b4e311e81b6c0f58df96a473067fa9220e0506adaf3fd15b6985b46338c989c554d146b7cc4f749a6b5baf3801a0e57c05",
       "createdAt": "2026-11-26T18:35:23.587Z"
+    },
+    {
+      "id": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "name": "Test3",
+      "email": "teste3@teste3",
+      "passwordHash": "80b49a512227ca303c85cfd737898eb1:6dc7bccedb4fdc1f1390f11d17d30aae437d66fa91391e5ce150d61bc2fa107c13b0f851849fc117d93c93619ee0713c1e459aaa6ad099ba8bcc330e9a2b249a",
+      "createdAt": "2026-12-03T15:51:56.600Z"
     }
   ],
   "sessions": {
-    "23de7c2e6367563b3a421f06e3f022fb768c8e8fa81a189ae443c5281e765a02": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4"
+    "77449942acf5c124c5101655e1a52a238ee80f7fb007afe7e4e8eebc4ca91901": {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "expiresAt": 1798905116601
+    }
   },
   "books": [
     {
@@ -209,6 +219,103 @@
     },
     {
       "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "9789895821402",
+      "title": "A piada infinita",
+      "authors": [
+        "Wallace, David Foster"
+      ],
+      "isbn": "9789895821402",
+      "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
+      "status": "Lido",
+      "userRating": 4
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL2943602W",
+      "title": "Infinite Jest",
+      "authors": [
+        "David Foster Wallace"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8237639-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL45018229W",
+      "title": "Crime and Punishment",
+      "authors": [
+        "Fyodor Dostoevsky"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/15183762-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL81613W",
+      "title": "It",
+      "authors": [
+        "Stephen King"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/8569284-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL34535719W",
+      "title": "As Coisas que Você Só Vê Quando Desacelera",
+      "authors": [
+        "Haemin Sunim"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/13341719-M.jpg",
+      "status": "Lido",
+      "userRating": 3
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL23166W",
+      "title": "East of Eden",
+      "authors": [
+        "John Steinbeck"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/11386937-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "OL848771W",
+      "title": "Os Lusíadas",
+      "authors": [
+        "Luís de Camões",
+        "Souza Botelho"
+      ],
+      "isbn": "",
+      "coverURL": "https://covers.openlibrary.org/b/id/5943496-M.jpg",
+      "status": "Lido",
+      "userRating": 5
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "9781782808084",
+      "title": "The Adventures of Chee and Dae in Ishcra Bochra",
+      "authors": [
+        "Saniya Chughtai"
+      ],
+      "isbn": "9781782808084",
+      "coverURL": "https://covers.openlibrary.org/b/id/13824057-M.jpg",
+      "status": "Com interesse",
+      "userRating": null
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
       "id": "9789895821402",
       "title": "A piada infinita",
       "authors": [
