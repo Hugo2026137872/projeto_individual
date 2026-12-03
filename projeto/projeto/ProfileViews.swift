@@ -446,16 +446,6 @@ struct MyReviewsListView: View {
         }
         .listStyle(.plain)
         .navigationTitle("As minhas avaliações")
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Perfil", systemImage: "chevron.left")
-                }
-            }
-        }
         .task {
             await libraryManager.refreshUserReviews()
         }
