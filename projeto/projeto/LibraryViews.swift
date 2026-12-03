@@ -72,14 +72,7 @@ struct BibliotecaView: View {
                         ForEach(livrosFiltrados) { livro in
                             NavigationLink(value: livro) {
                                 HStack(spacing: 12) {
-                                    AsyncImage(url: livro.coverURL) { image in
-                                        image.resizable().scaledToFill()
-                                    } placeholder: {
-                                        Rectangle().fill(Color.gray.opacity(0.3))
-                                    }
-                                    .frame(width: 50, height: 75)
-                                    .cornerRadius(8)
-                                    .clipped()
+                                    BookCoverView(url: livro.coverURL, width: 50, height: 75, cornerRadius: 8)
 
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(livro.title)
@@ -158,14 +151,7 @@ struct LibraryBookDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 16) {
-                    AsyncImage(url: currentBook.coverURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Rectangle().fill(Color.gray.opacity(0.3))
-                    }
-                    .frame(width: 80, height: 120)
-                    .cornerRadius(8)
-                    .clipped()
+                    BookCoverView(url: currentBook.coverURL, width: 80, height: 120, cornerRadius: 8)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(currentBook.title)
@@ -466,14 +452,8 @@ struct BookDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                AsyncImage(url: book.coverURL) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Rectangle().fill(Color.gray.opacity(0.3))
-                }
-                .frame(height: 250)
-                .cornerRadius(12)
-                .shadow(radius: 5)
+                BookCoverView(url: book.coverURL, width: nil, height: 250, cornerRadius: 12, contentMode: .fit)
+                    .shadow(radius: 5)
 
                 Text(book.title)
                     .font(.title2)
@@ -732,14 +712,7 @@ struct WriteReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 16) {
-                    AsyncImage(url: book.coverURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Rectangle().fill(Color.gray.opacity(0.3))
-                    }
-                    .frame(width: 70, height: 105)
-                    .cornerRadius(8)
-                    .clipped()
+                    BookCoverView(url: book.coverURL, width: 70, height: 105, cornerRadius: 8)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(book.title)

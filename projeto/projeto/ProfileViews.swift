@@ -295,14 +295,7 @@ struct MyLikesView: View {
                     ForEach(favoriteBooks) { book in
                         NavigationLink(destination: LibraryBookDetailView(book: book)) {
                             HStack(spacing: 12) {
-                                AsyncImage(url: book.coverURL) { image in
-                                    image.resizable().scaledToFill()
-                                } placeholder: {
-                                    Rectangle().fill(Color.gray.opacity(0.3))
-                                }
-                                .frame(width: 44, height: 66)
-                                .cornerRadius(6)
-                                .clipped()
+                                BookCoverView(url: book.coverURL, width: 44, height: 66, cornerRadius: 6)
 
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(book.title)
