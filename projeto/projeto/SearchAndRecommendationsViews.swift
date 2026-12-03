@@ -25,7 +25,7 @@ struct PesquisarView: View {
             VStack(spacing: 0) {
                 VStack {
                     HStack {
-                        Image(systemName: "magnifyingglass").foregroundColor(.gray)
+                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
 
                         TextField("Título, autor...", text: $textoPesquisa)
                             .autocorrectionDisabled()
@@ -43,7 +43,7 @@ struct PesquisarView: View {
                                 resultados = []
                                 searchInfoNotice = nil
                             } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundColor(.gray)
+                                Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
                             }
                             .accessibilityLabel("Limpar pesquisa")
                         }
@@ -58,6 +58,7 @@ struct PesquisarView: View {
                             ForEach(filtros, id: \.self) { filtro in
                                 Button {
                                     filtroSelecionado = filtro
+                                    Haptics.selection()
                                     if !textoPesquisa.isEmpty {
                                         Task { await realizarPesquisa() }
                                     }
@@ -145,9 +146,10 @@ struct PesquisarView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle("Pesquisar livros")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Pesquisar")
+            .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: Book.self) { livro in
                 BookDetailView(book: livro)
             }
@@ -217,6 +219,7 @@ struct PesquisaRow: View {
             Spacer()
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -306,6 +309,7 @@ struct RecomendacoesView: View {
                                                 .font(.caption)
                                                 .foregroundColor(.bookNestAccent)
                                                 .padding(.top, 1)
+                                                .accessibilityHidden(true)
                                             Text(item.reason)
                                                 .font(.caption)
                                                 .foregroundColor(.primary)
@@ -318,6 +322,7 @@ struct RecomendacoesView: View {
                                     }
                                 }
                                 .padding(.vertical, 4)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                     }

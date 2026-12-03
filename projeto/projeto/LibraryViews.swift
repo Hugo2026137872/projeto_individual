@@ -107,6 +107,7 @@ struct BibliotecaView: View {
     @State private var textoPesquisa = ""
     @State private var ordenacao: LibrarySortOption = .recent
     @State private var mostrarScanner = false
+    @State private var bookPendingRemoval: Book? = nil
 
     let filtros = ["Todos", "Com interesse", "A ler", "Lido", "Desisti de ler"]
 
@@ -124,17 +125,18 @@ struct BibliotecaView: View {
             VStack {
                 HStack {
                     Image(systemName: "magnifyingglass")
-                        .foregroundColor(.gray)
+                        .foregroundColor(.secondary)
 
                     TextField("Pesquisar por título, autor ou ISBN...", text: $textoPesquisa)
                         .autocorrectionDisabled()
+                        .submitLabel(.search)
 
                     if !textoPesquisa.isEmpty {
                         Button {
                             textoPesquisa = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.gray)
+                                .foregroundColor(.secondary)
                         }
                         .accessibilityLabel("Limpar pesquisa")
                     }
@@ -149,6 +151,7 @@ struct BibliotecaView: View {
                         ForEach(filtros, id: \.self) { filtro in
                             Button {
                                 filtroSelecionado = filtro
+                                Haptics.selection()
                             } label: {
                                 Text(filtro)
                                     .padding(.horizontal, 16)
@@ -232,13 +235,80 @@ struct BibliotecaView: View {
                                         .foregroundColor(.bookNestAccent)
                                         .cornerRadius(8)
                                 }
+                                .accessibilityElement(children: .combine)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    bookPendingRemoval = livro
+                                } label: {
+                                    Label("Remover", systemImage: "trash")
+                                }
+                            }
+                            .swipeActions(edge: .leading) {
+                                if livro.status != .read {
+                                    Button {
+                                        libraryManager.updateStatus(for: livro.id, status: .read)
+                                        Haptics.success()
+                                    } label: {
+                                        Label("Lido", systemImage: "checkmark.circle")
+                                    }
+                                    .tint(.bookNestButtonTint)
+                                }
+                            }
+                            .contextMenu {
+                                ForEach(ReadingStatus.allCases, id: \.self) { status in
+                                    Button {
+                                        libraryManager.updateStatus(for: livro.id, status: status)
+                                        Haptics.selection()
+                                    } label: {
+                                        if livro.status == status {
+                                            Label(status.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(status.rawValue)
+                                        }
+                                    }
+                                }
+
+                                Divider()
+
+                                ShareLink(item: BookShareFormatter.bookShareText(for: livro)) {
+                                    Label("Partilhar", systemImage: "square.and.arrow.up")
+                                }
+
+                                Button(role: .destructive) {
+                                    bookPendingRemoval = livro
+                                } label: {
+                                    Label("Remover da biblioteca", systemImage: "trash")
+                                }
                             }
                         }
                     }
                 }
                 .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
                 .refreshable {
                     await libraryManager.loadInitialData()
+                }
+                .confirmationDialog(
+                    "Remover \"\(bookPendingRemoval?.title ?? "")\" da biblioteca?",
+                    isPresented: Binding(
+                        get: { bookPendingRemoval != nil },
+                        set: { if !$0 { bookPendingRemoval = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button("Remover", role: .destructive) {
+                        if let book = bookPendingRemoval {
+                            libraryManager.removeBook(bookId: book.id)
+                            Haptics.warning()
+                        }
+                        bookPendingRemoval = nil
+                    }
+                    Button("Cancelar", role: .cancel) {
+                        bookPendingRemoval = nil
+                    }
+                } message: {
+                    Text("O livro e o seu estado de leitura serão removidos da tua conta.")
                 }
             }
             .navigationTitle("Biblioteca")
@@ -282,6 +352,7 @@ struct LibraryBookDetailView: View {
     @Environment(\.dismiss) var dismiss
     var book: Book
     @State private var editingReview: Review? = nil
+    @State private var showRemoveConfirmation = false
 
     var currentBook: Book {
         libraryManager.books.first(where: { $0.id == book.id }) ?? book
@@ -311,28 +382,17 @@ struct LibraryBookDetailView: View {
                             .font(.subheadline)
                             .foregroundColor(.secondary)
 
-                        HStack(spacing: 2) {
+                        HStack(spacing: 4) {
                             if let averageRating {
-                                let filledStars = Int(averageRating.rounded())
-                                ForEach(1...5, id: \.self) { star in
-                                    Image(systemName: "star.fill")
-                                        .foregroundColor(star <= filledStars ? .yellow : .gray.opacity(0.4))
-                                        .font(.caption)
-                                }
+                                StarRatingView(rating: averageRating, font: .caption)
                                 Text(String(format: "%.1f (%d)", averageRating, bookReviews.count))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                    .padding(.leading, 4)
                             } else {
-                                ForEach(1...5, id: \.self) { _ in
-                                    Image(systemName: "star")
-                                        .foregroundColor(.gray.opacity(0.4))
-                                        .font(.caption)
-                                }
+                                StarRatingView(rating: 0, font: .caption)
                                 Text("Sem avaliações")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                    .padding(.leading, 4)
                             }
                         }
 
@@ -350,10 +410,11 @@ struct LibraryBookDetailView: View {
                         ForEach(ReadingStatus.allCases, id: \.self) { status in
                             Button(action: {
                                 libraryManager.updateStatus(for: currentBook.id, status: status)
+                                Haptics.selection()
                             }) {
                                 HStack(spacing: 12) {
                                     Image(systemName: currentBook.status == status ? "largecircle.fill.circle" : "circle")
-                                        .foregroundColor(currentBook.status == status ? .bookNestAccent : .gray)
+                                        .foregroundColor(currentBook.status == status ? .bookNestAccent : .secondary)
 
                                     Image(systemName: iconForStatus(status))
                                         .foregroundColor(.primary)
@@ -367,6 +428,7 @@ struct LibraryBookDetailView: View {
                                 .padding()
                                 .background(currentBook.status == status ? Color.bookNestAccent.opacity(0.08) : Color.clear)
                             }
+                            .accessibilityAddTraits(currentBook.status == status ? .isSelected : [])
                             if status != ReadingStatus.allCases.last {
                                 Divider()
                             }
@@ -382,7 +444,7 @@ struct LibraryBookDetailView: View {
                             Image(systemName: "star")
                             Text("Avaliar e comentar")
                             Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(.gray)
+                            Image(systemName: "chevron.right").foregroundColor(.secondary)
                         }
                         .padding()
                         .foregroundColor(.primary)
@@ -391,8 +453,7 @@ struct LibraryBookDetailView: View {
                     Divider()
 
                     Button(action: {
-                        libraryManager.removeBook(bookId: currentBook.id)
-                        dismiss()
+                        showRemoveConfirmation = true
                     }) {
                         HStack {
                             Image(systemName: "trash")
@@ -401,6 +462,20 @@ struct LibraryBookDetailView: View {
                         }
                         .padding()
                         .foregroundColor(.red)
+                    }
+                    .confirmationDialog(
+                        "Remover \"\(currentBook.title)\" da biblioteca?",
+                        isPresented: $showRemoveConfirmation,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Remover", role: .destructive) {
+                            libraryManager.removeBook(bookId: currentBook.id)
+                            Haptics.warning()
+                            dismiss()
+                        }
+                        Button("Cancelar", role: .cancel) {}
+                    } message: {
+                        Text("O livro e o seu estado de leitura serão removidos da tua conta.")
                     }
                 }
                 .background(Color(UIColor.secondarySystemBackground))
@@ -472,6 +547,7 @@ struct ScanContainerView: View {
     @State private var fetchStatusMessage = "A pesquisar livro..."
     @State private var foundBook: Book?
     @State private var searchError: String? = nil
+    @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 72
 
     private let openLibraryService = OpenLibraryService()
 
@@ -490,8 +566,9 @@ struct ScanContainerView: View {
                     .padding(.top)
                 } else {
                     Image(systemName: "text.book.closed")
-                        .font(.system(size: 80))
-                        .foregroundColor(.blue)
+                        .font(.system(size: heroIconSize))
+                        .foregroundColor(.bookNestAccent)
+                        .accessibilityHidden(true)
                         .padding(.bottom, 10)
 
                     VStack(spacing: 12) {
@@ -502,6 +579,13 @@ struct ScanContainerView: View {
                             .textFieldStyle(.roundedBorder)
                             .keyboardType(.numbersAndPunctuation)
                             .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit {
+                                let cleanISBN = OpenLibraryService.normalizeISBN(manualISBN)
+                                if !cleanISBN.isEmpty && !isFetching {
+                                    Task { await fetchBookData(isbn: cleanISBN) }
+                                }
+                            }
                             .padding(.horizontal)
 
                         Button("Pesquisar") {
@@ -511,6 +595,7 @@ struct ScanContainerView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(.bookNestButtonTint)
                         .disabled(OpenLibraryService.normalizeISBN(manualISBN).isEmpty || isFetching)
 
                         if let searchError {
@@ -632,19 +717,12 @@ struct BookDetailView: View {
 
                 HStack(spacing: 4) {
                     if let averageRating {
-                        let filledStars = Int(averageRating.rounded())
-                        ForEach(1...5, id: \.self) { star in
-                            Image(systemName: "star.fill")
-                                .foregroundColor(star <= filledStars ? .yellow : .gray.opacity(0.4))
-                        }
+                        StarRatingView(rating: averageRating, font: .subheadline)
                         Text(String(format: "%.1f (%d)", averageRating, bookReviews.count))
                             .foregroundColor(.secondary)
                             .font(.subheadline)
                     } else {
-                        ForEach(1...5, id: \.self) { _ in
-                            Image(systemName: "star")
-                                .foregroundColor(.gray.opacity(0.5))
-                        }
+                        StarRatingView(rating: 0, font: .subheadline)
                         Text("Sem avaliações")
                             .foregroundColor(.secondary)
                             .font(.subheadline)
@@ -719,8 +797,7 @@ struct BookDetailView: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.gray)
+                    .buttonStyle(.bordered)
                     .disabled(true)
                 } else {
                     Button(action: {
@@ -780,8 +857,10 @@ struct BookDetailView: View {
         let added = await libraryManager.addBook(book)
         isAddingBook = false
         if added {
+            Haptics.success()
             mostrarSucesso = true
         } else {
+            Haptics.error()
             addBookError = libraryManager.errorMessage ?? "Não foi possível adicionar o livro."
         }
     }
@@ -800,6 +879,8 @@ struct EcraSucessoView: View {
     var tituloLivro: String
     var onGoToLibrary: (() -> Void)? = nil
     @Environment(\.dismiss) var dismiss
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 50
+    @ScaledMetric(relativeTo: .title) private var badgeSize: CGFloat = 30
 
     var body: some View {
         VStack(spacing: 24) {
@@ -810,13 +891,17 @@ struct EcraSucessoView: View {
                     .fill(Color.bookNestAccent.opacity(0.1))
                     .frame(width: 120, height: 120)
                 Image(systemName: "book.closed.fill")
-                    .font(.system(size: 50))
+                    .font(.system(size: iconSize))
                     .foregroundColor(.bookNestAccent)
 
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: badgeSize))
                     .foregroundColor(.bookNestAccent)
                     .offset(x: 30, y: 30)
+            }
+            .accessibilityHidden(true)
+            .onAppear {
+                Haptics.success()
             }
 
             Text("Livro adicionado à tua biblioteca!")
@@ -905,10 +990,11 @@ struct WriteReviewView: View {
                         ForEach(1...5, id: \.self) { star in
                             Button {
                                 rating = star
+                                Haptics.selection()
                             } label: {
                                 Image(systemName: star <= rating ? "star.fill" : "star")
                                     .font(.title)
-                                    .foregroundColor(star <= rating ? .yellow : .gray.opacity(0.4))
+                                    .foregroundColor(star <= rating ? .yellow : Color(UIColor.tertiaryLabel))
                                     .frame(minWidth: 44, minHeight: 44)
                             }
                             .buttonStyle(.plain)
@@ -930,9 +1016,10 @@ struct WriteReviewView: View {
                     ZStack(alignment: .topLeading) {
                         if comment.isEmpty {
                             Text("Escreve a tua opinião sobre o livro...")
-                                .foregroundColor(.gray.opacity(0.6))
+                                .foregroundColor(Color(UIColor.placeholderText))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 14)
+                                .allowsHitTesting(false)
                         }
 
                         TextEditor(text: $comment)
@@ -983,6 +1070,7 @@ struct WriteReviewView: View {
             }
             .padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(existingReview == nil ? "Avaliar" : "Editar avaliação")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1005,8 +1093,10 @@ struct WriteReviewView: View {
         }
         isSubmitting = false
         if success {
+            Haptics.success()
             dismiss()
         } else {
+            Haptics.error()
             submitError = libraryManager.errorMessage ?? "Erro ao publicar avaliação."
         }
     }
@@ -1039,7 +1129,8 @@ struct ReviewCardView: View {
             HStack(spacing: 10) {
                 Image(systemName: "person.circle.fill")
                     .font(.title2)
-                    .foregroundColor(.gray)
+                    .foregroundColor(.secondary)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -1058,18 +1149,14 @@ struct ReviewCardView: View {
                         }
                     }
 
-                    HStack(spacing: 2) {
-                        ForEach(1...5, id: \.self) { star in
-                            Image(systemName: "star.fill")
-                                .font(.caption2)
-                                .foregroundColor(star <= review.rating ? .yellow : .gray.opacity(0.3))
-                        }
+                    HStack(spacing: 4) {
+                        StarRatingView(rating: Double(review.rating), font: .caption2)
                         Text("• \(review.date, style: .relative)")
                             .font(.caption2)
                             .foregroundColor(.secondary)
-                            .padding(.leading, 4)
                     }
                 }
+                .accessibilityElement(children: .combine)
                 Spacer()
 
                 ShareLink(item: BookShareFormatter.reviewShareText(for: review)) {
