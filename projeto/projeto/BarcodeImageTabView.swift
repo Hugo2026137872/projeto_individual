@@ -281,6 +281,7 @@ struct BarcodeImageTabView: View {
     @State private var isShowingPhotoPicker = false
     @State private var isShowingFileImporter = false
     @State private var isProcessing = false
+    @State private var statusMessage = "A ler código de barras..."
     @State private var detectedISBN: String? = nil
     @State private var errorMessage: String? = nil
 
@@ -317,7 +318,7 @@ struct BarcodeImageTabView: View {
                     }
 
                     if isProcessing {
-                        ProgressView("A ler código de barras e a procurar livro...")
+                        ProgressView(statusMessage)
                             .padding()
                     }
 
@@ -438,6 +439,7 @@ struct BarcodeImageTabView: View {
     private func processImage(_ image: UIImage) async {
         selectedImage = image
         isProcessing = true
+        statusMessage = "A ler código de barras na imagem..."
         errorMessage = nil
         detectedISBN = nil
 
@@ -449,7 +451,9 @@ struct BarcodeImageTabView: View {
             }
 
             detectedISBN = isbn
-            let resolvedBook = try? await openLibraryService.fetchBookBy(isbn: isbn)
+            let resolvedBook = try? await openLibraryService.fetchBookBy(isbn: isbn) { status in
+                statusMessage = status
+            }
 
             isProcessing = false
             libraryManager.openSearchForISBN(isbn, resolvedBook: resolvedBook)

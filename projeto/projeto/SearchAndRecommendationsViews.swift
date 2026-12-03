@@ -7,6 +7,7 @@ struct PesquisarView: View {
     @State private var filtroSelecionado = "Todos"
     @State private var resultados: [Book] = []
     @State private var isSearching = false
+    @State private var searchStatusMessage = "A pesquisar..."
     @State private var searchError: String? = nil
     @State private var searchInfoNotice: String? = nil
 
@@ -109,7 +110,15 @@ struct PesquisarView: View {
                     }
 
                     Section(header: Text("Resultados").font(.headline).foregroundColor(.primary).textCase(nil)) {
-                        if resultados.isEmpty && !isSearching {
+                        if isSearching {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text(searchStatusMessage)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .listRowSeparator(.hidden)
+                        } else if resultados.isEmpty {
                             if textoPesquisa.isEmpty {
                                 Text("Escreva algo para pesquisar livros.")
                                     .foregroundColor(.secondary)
@@ -159,6 +168,7 @@ struct PesquisarView: View {
         let trimmed = textoPesquisa.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isSearching = true
+        searchStatusMessage = "A pesquisar..."
         searchError = nil
         searchInfoNotice = nil
 
@@ -168,7 +178,9 @@ struct PesquisarView: View {
         }
 
         do {
-            let result = try await apiService.searchBooksWithNotice(query: queryFinal)
+            let result = try await apiService.searchBooksWithNotice(query: queryFinal) { status in
+                searchStatusMessage = status
+            }
             resultados = result.books
             searchInfoNotice = result.infoNotice
         } catch {

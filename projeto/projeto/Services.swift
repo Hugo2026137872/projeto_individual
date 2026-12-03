@@ -26,15 +26,19 @@ class OpenLibraryService {
         return false
     }
 
-    func fetchBookBy(isbn: String) async throws -> Book? {
+    func fetchBookBy(
+        isbn: String,
+        onStatusChange: (@MainActor @Sendable (String) -> Void)? = nil
+    ) async throws -> Book? {
         let cleanISBN = Self.normalizeISBN(isbn)
         guard !cleanISBN.isEmpty else { return nil }
 
+        await onStatusChange?("A pesquisar na Open Library...")
         if let olBook = await fetchBookFromOpenLibrary(isbn: cleanISBN) {
             return olBook
         }
 
-        return await fetchBookFromBNP(isbn: cleanISBN)
+        return await fetchBookFromBNP(isbn: cleanISBN, onStatusChange: onStatusChange)
     }
 
     private func fetchBookFromOpenLibrary(isbn cleanISBN: String) async -> Book? {
@@ -177,12 +181,16 @@ class OpenLibraryService {
         return try Self.parseSearchDocs(from: data)
     }
 
-    func searchBooksWithNotice(query: String) async throws -> BookSearchResult {
+    func searchBooksWithNotice(
+        query: String,
+        onStatusChange: (@MainActor @Sendable (String) -> Void)? = nil
+    ) async throws -> BookSearchResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return BookSearchResult(books: [], infoNotice: nil)
         }
 
+        await onStatusChange?("A pesquisar na Open Library...")
         let olResults = try await searchOpenLibrary(query: trimmed)
         if !olResults.isEmpty {
             return BookSearchResult(books: olResults, infoNotice: nil)
@@ -190,7 +198,7 @@ class OpenLibraryService {
 
         if Self.isISBNQuery(trimmed) {
             let cleanISBN = Self.normalizeISBN(trimmed)
-            if let bnpBook = await fetchBookFromBNP(isbn: cleanISBN) {
+            if let bnpBook = await fetchBookFromBNP(isbn: cleanISBN, onStatusChange: onStatusChange) {
                 return BookSearchResult(
                     books: [bnpBook],
                     infoNotice: "Livro encontrado na Biblioteca Nacional de Portugal (edição não disponível na Open Library)."
@@ -207,7 +215,10 @@ class OpenLibraryService {
 
     // MARK: - Biblioteca Nacional de Portugal (BNP / PORBASE) Fallback API
 
-    private func fetchBookFromBNP(isbn cleanISBN: String) async -> Book? {
+    private func fetchBookFromBNP(
+        isbn cleanISBN: String,
+        onStatusChange: (@MainActor @Sendable (String) -> Void)? = nil
+    ) async -> Book? {
         guard let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
             return nil
         }
@@ -218,6 +229,7 @@ class OpenLibraryService {
         ]
 
         for entry in sources {
+            await onStatusChange?("A pesquisar na \(entry.name)...")
             guard let url = URL(string: entry.url),
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   let httpResponse = response as? HTTPURLResponse,
