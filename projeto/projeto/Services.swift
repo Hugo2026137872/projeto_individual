@@ -213,7 +213,7 @@ class OpenLibraryService {
 
         let urls = [
             "https://urn.bnportugal.gov.pt/isbn/dc/xml?id=\(encoded)",
-            "https://urn.porbase.org/isbn/dc/xml?id=\(encoded)"
+            "http://urn.porbase.org/isbn/dc/xml?id=\(encoded)"
         ]
 
         for urlString in urls {
@@ -231,22 +231,42 @@ class OpenLibraryService {
     }
 
     static func parseBNPDublinCoreXML(from data: Data, isbn: String) -> Book? {
+        let rawString = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+        let sanitizedXML = rawString.replacingOccurrences(
+            of: "&#x[89a-fA-F][0-9a-fA-F];|&#(12[89]|1[34][0-9]|15[0-9]);",
+            with: "",
+            options: .regularExpression
+        )
+        let parserData = sanitizedXML.data(using: .utf8) ?? data
+
         let delegate = BNPDublinCoreXMLParser()
-        let parser = XMLParser(data: data)
+        let parser = XMLParser(data: parserData)
         parser.delegate = delegate
         let ok = parser.parse()
         guard ok, !delegate.hasError, let rawTitle = delegate.titles.first else {
             return nil
         }
 
-        var cleanedTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filteredScalars = rawTitle.unicodeScalars.filter { scalar in
+            !(0x0080...0x009F).contains(scalar.value)
+        }
+        var cleanedTitle = String(String.UnicodeScalarView(filteredScalars))
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if cleanedTitle.hasSuffix("/") {
             cleanedTitle = String(cleanedTitle.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard !cleanedTitle.isEmpty else { return nil }
 
-        let authors = delegate.creators.isEmpty ? ["Autor Desconhecido"] : delegate.creators
-        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: nil)
+        let cleanedCreators = delegate.creators.map { creator in
+            creator
+                .replacingOccurrences(of: #",\s*\d{4}-\d{0,4}$"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
+
+        let authors = cleanedCreators.isEmpty ? ["Autor Desconhecido"] : cleanedCreators
+        let coverURL = delegate.coverURLString.flatMap { URL(string: $0) }
+        return Book(id: isbn, title: cleanedTitle, authors: authors, isbn: isbn, coverURL: coverURL)
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {
@@ -396,6 +416,7 @@ class OpenLibraryService {
 private final class BNPDublinCoreXMLParser: NSObject, XMLParserDelegate {
     var titles: [String] = []
     var creators: [String] = []
+    var coverURLString: String? = nil
     var hasError = false
 
     private var currentElement = ""
@@ -439,6 +460,11 @@ private final class BNPDublinCoreXMLParser: NSObject, XMLParserDelegate {
                 let alreadyExists = creators.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
                 if !alreadyExists {
                     creators.append(trimmed)
+                }
+            } else if name == "identifier", coverURLString == nil {
+                let lower = trimmed.lowercased()
+                if lower.hasPrefix("http"), lower.contains("imagesbn") || lower.contains("winlibimg") {
+                    coverURLString = trimmed
                 }
             }
         }
