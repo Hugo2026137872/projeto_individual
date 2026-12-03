@@ -122,6 +122,27 @@ struct BibliotecaView: View {
     var body: some View {
         NavigationStack(path: $libraryManager.libraryPath) {
             VStack {
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.gray)
+
+                    TextField("Pesquisar por título, autor ou ISBN...", text: $textoPesquisa)
+                        .autocorrectionDisabled()
+
+                    if !textoPesquisa.isEmpty {
+                        Button {
+                            textoPesquisa = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.gray)
+                        }
+                    }
+                }
+                .padding()
+                .background(Color.gray.opacity(0.1))
+                .cornerRadius(12)
+                .padding(.horizontal)
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(filtros, id: \.self) { filtro in
@@ -216,7 +237,6 @@ struct BibliotecaView: View {
                 }
             }
             .navigationTitle("Biblioteca")
-            .searchable(text: $textoPesquisa, prompt: "Pesquisar na biblioteca...")
             .navigationDestination(for: Book.self) { livro in
                 LibraryBookDetailView(book: livro)
             }
