@@ -34,7 +34,7 @@ class OpenLibraryService {
             return olBook
         }
 
-        return await fetchBookFromAppleBooks(isbn: cleanISBN)
+        return await fetchBookFromGoogleBooks(isbn: cleanISBN)
     }
 
     private func fetchBookFromOpenLibrary(isbn cleanISBN: String) async -> Book? {
@@ -114,13 +114,13 @@ class OpenLibraryService {
         }
 
         if Self.isISBNQuery(trimmed) {
-            if let appleBook = await fetchBookFromAppleBooks(isbn: Self.normalizeISBN(trimmed)) {
-                return [appleBook]
+            if let googleBook = await fetchBookFromGoogleBooks(isbn: Self.normalizeISBN(trimmed)) {
+                return [googleBook]
             }
             return []
         }
 
-        return await searchBooksFromAppleBooks(query: trimmed)
+        return await searchBooksFromGoogleBooks(query: trimmed)
     }
 
     private func searchOpenLibrary(query trimmed: String) async throws -> [Book] {
@@ -189,39 +189,53 @@ class OpenLibraryService {
 
         if Self.isISBNQuery(trimmed) {
             let cleanISBN = Self.normalizeISBN(trimmed)
-            if let appleBook = await fetchBookFromAppleBooks(isbn: cleanISBN) {
+            if let googleBook = await fetchBookFromGoogleBooks(isbn: cleanISBN) {
                 return BookSearchResult(
-                    books: [appleBook],
-                    infoNotice: "Livro encontrado na Apple Books (edição não disponível na Open Library)."
+                    books: [googleBook],
+                    infoNotice: "Livro encontrado no Google Books (edição não disponível na Open Library)."
                 )
             }
             return BookSearchResult(
                 books: [],
-                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem na Apple Books. Pesquisa pelo título ou autor do livro."
+                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Google Books. Pesquisa pelo título ou autor do livro."
             )
         }
 
-        let appleBooks = await searchBooksFromAppleBooks(query: trimmed)
-        if !appleBooks.isEmpty {
+        let googleBooks = await searchBooksFromGoogleBooks(query: trimmed)
+        if !googleBooks.isEmpty {
             return BookSearchResult(
-                books: appleBooks,
-                infoNotice: "Resultados obtidos via Apple Books (sem resultados na Open Library)."
+                books: googleBooks,
+                infoNotice: "Resultados obtidos via Google Books (sem resultados na Open Library)."
             )
         }
 
         return BookSearchResult(books: [], infoNotice: nil)
     }
 
-    // MARK: - Apple Books Fallback API
+    // MARK: - Google Books Fallback API
 
-    private func fetchBookFromAppleBooks(isbn cleanISBN: String) async -> Book? {
+    private static func googleBooksAPIKeyQuerySuffix() -> String {
+        let envKey = ProcessInfo.processInfo.environment["GOOGLE_BOOKS_API_KEY"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let plistKey = (Bundle.main.object(forInfoDictionaryKey: "GOOGLE_BOOKS_API_KEY") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawKey = !envKey.isEmpty ? envKey : plistKey
+        guard !rawKey.isEmpty,
+              let encoded = rawKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return ""
+        }
+        return "&key=\(encoded)"
+    }
+
+    private func fetchBookFromGoogleBooks(isbn cleanISBN: String) async -> Book? {
         guard let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
             return nil
         }
 
+        let keySuffix = Self.googleBooksAPIKeyQuerySuffix()
         let urls = [
-            "https://itunes.apple.com/lookup?isbn=\(encoded)&country=pt",
-            "https://itunes.apple.com/lookup?isbn=\(encoded)"
+            "https://www.googleapis.com/books/v1/volumes?q=isbn:\(encoded)&maxResults=5\(keySuffix)",
+            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&maxResults=5\(keySuffix)"
         ]
 
         for urlString in urls {
@@ -229,7 +243,7 @@ class OpenLibraryService {
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   let httpResponse = response as? HTTPURLResponse,
                   (200..<300).contains(httpResponse.statusCode),
-                  let book = Self.parseAppleBooksJSON(from: data, fallbackISBN: cleanISBN).first else {
+                  let book = Self.parseGoogleBooksJSON(from: data, fallbackISBN: cleanISBN).first else {
                 continue
             }
             return book
@@ -238,7 +252,7 @@ class OpenLibraryService {
         return nil
     }
 
-    private func searchBooksFromAppleBooks(query: String) async -> [Book] {
+    private func searchBooksFromGoogleBooks(query: String) async -> [Book] {
         let cleanedQuery = query
             .split(whereSeparator: \.isWhitespace)
             .filter { !$0.lowercased().hasPrefix("subject:") }
@@ -250,9 +264,10 @@ class OpenLibraryService {
             return []
         }
 
+        let keySuffix = Self.googleBooksAPIKeyQuerySuffix()
         let urls = [
-            "https://itunes.apple.com/search?term=\(encoded)&media=ebook&country=pt&limit=15",
-            "https://itunes.apple.com/search?term=\(encoded)&media=ebook&limit=15"
+            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&langRestrict=pt&maxResults=15\(keySuffix)",
+            "https://www.googleapis.com/books/v1/volumes?q=\(encoded)&maxResults=15\(keySuffix)"
         ]
 
         for urlString in urls {
@@ -262,7 +277,7 @@ class OpenLibraryService {
                   (200..<300).contains(httpResponse.statusCode) else {
                 continue
             }
-            let books = Self.parseAppleBooksJSON(from: data, fallbackISBN: nil)
+            let books = Self.parseGoogleBooksJSON(from: data, fallbackISBN: nil)
             if !books.isEmpty {
                 return books
             }
@@ -271,37 +286,64 @@ class OpenLibraryService {
         return []
     }
 
-    static func parseAppleBooksJSON(from data: Data, fallbackISBN: String? = nil) -> [Book] {
+    static func parseGoogleBooksJSON(from data: Data, fallbackISBN: String? = nil) -> [Book] {
         guard let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-              let results = json["results"] as? [[String: Any]] else {
+              let items = json["items"] as? [[String: Any]] else {
             return []
         }
 
-        return results.compactMap { item in
-            guard let rawTitle = item["trackName"] as? String else { return nil }
+        return items.compactMap { item in
+            guard let volumeInfo = item["volumeInfo"] as? [String: Any],
+                  let rawTitle = volumeInfo["title"] as? String else {
+                return nil
+            }
             let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return nil }
 
-            let rawAuthor = (item["artistName"] as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let authors = rawAuthor.isEmpty ? ["Autor Desconhecido"] : [rawAuthor]
+            let rawAuthors = (volumeInfo["authors"] as? [String] ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let authors = rawAuthors.isEmpty ? ["Autor Desconhecido"] : rawAuthors
 
-            let isbn = fallbackISBN ?? ""
+            var isbn13 = ""
+            var isbn10 = ""
+            if let identifiers = volumeInfo["industryIdentifiers"] as? [[String: Any]] {
+                for entry in identifiers {
+                    guard let type = entry["type"] as? String,
+                          let identifier = entry["identifier"] as? String else {
+                        continue
+                    }
+                    let normalized = Self.normalizeISBN(identifier)
+                    if type == "ISBN_13", isbn13.isEmpty, !normalized.isEmpty {
+                        isbn13 = normalized
+                    } else if type == "ISBN_10", isbn10.isEmpty, !normalized.isEmpty {
+                        isbn10 = normalized
+                    }
+                }
+            }
+            let extractedISBN = !isbn13.isEmpty ? isbn13 : isbn10
+            let isbn = !extractedISBN.isEmpty ? extractedISBN : (fallbackISBN ?? "")
+
             let id: String
             if let fallbackISBN, !fallbackISBN.isEmpty {
                 id = fallbackISBN
-            } else if let trackId = item["trackId"] as? Int {
-                id = "apple-\(trackId)"
+            } else if !extractedISBN.isEmpty {
+                id = extractedISBN
+            } else if let volumeId = item["id"] as? String, !volumeId.isEmpty {
+                id = "gbooks-\(volumeId)"
             } else {
                 id = UUID().uuidString
             }
 
             var coverURL: URL? = nil
-            if let artwork100 = item["artworkUrl100"] as? String, !artwork100.isEmpty {
-                let highRes = artwork100.replacingOccurrences(of: "100x100bb", with: "600x600bb")
-                coverURL = URL(string: highRes)
-            } else if let artwork60 = item["artworkUrl60"] as? String, !artwork60.isEmpty {
-                coverURL = URL(string: artwork60)
+            if let imageLinks = volumeInfo["imageLinks"] as? [String: Any] {
+                let rawCover = (imageLinks["thumbnail"] as? String) ?? (imageLinks["smallThumbnail"] as? String)
+                if let rawCover, !rawCover.isEmpty {
+                    let secureCover = rawCover.hasPrefix("http://")
+                        ? "https://" + rawCover.dropFirst("http://".count)
+                        : rawCover
+                    coverURL = URL(string: secureCover)
+                }
             }
 
             return Book(id: id, title: title, authors: authors, isbn: isbn, coverURL: coverURL)
