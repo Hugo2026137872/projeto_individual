@@ -203,6 +203,8 @@ struct PerfilView: View {
 struct ReadingStatsView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     @AppStorage("booknest_annual_reading_goal") private var annualGoal: Int = 12
+    @State private var goalText: String = ""
+    @FocusState private var isGoalFieldFocused: Bool
 
     private var stats: ReadingStats {
         ReadingStats.compute(books: libraryManager.books, userReviews: libraryManager.userReviews)
@@ -244,8 +246,26 @@ struct ReadingStatsView: View {
                                     .foregroundColor(.secondary)
                             }
 
-                            Stepper("Meta: \(annualGoal) livros", value: $annualGoal, in: 1...200)
-                                .font(.subheadline)
+                            HStack(spacing: 8) {
+                                Text("Meta:")
+                                    .font(.subheadline)
+                                TextField("12", text: $goalText)
+                                    .keyboardType(.numberPad)
+                                    .textFieldStyle(.roundedBorder)
+                                    .multilineTextAlignment(.center)
+                                    .frame(width: 70)
+                                    .focused($isGoalFieldFocused)
+                                Text("livros")
+                                    .font(.subheadline)
+                                if isGoalFieldFocused {
+                                    Button("OK") {
+                                        isGoalFieldFocused = false
+                                        goalText = "\(annualGoal)"
+                                    }
+                                    .font(.subheadline.bold())
+                                    .foregroundColor(.green)
+                                }
+                            }
                         }
                     }
                 }
@@ -332,6 +352,18 @@ struct ReadingStatsView: View {
         }
         .navigationTitle("Estatísticas")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            goalText = "\(annualGoal)"
+        }
+        .onChange(of: goalText) { newValue in
+            let digits = newValue.filter(\.isNumber)
+            if digits != newValue {
+                goalText = digits
+            }
+            if let parsed = Int(digits), parsed > 0 {
+                annualGoal = min(999, parsed)
+            }
+        }
     }
 
     private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
