@@ -30,6 +30,14 @@ class OpenLibraryService {
         let cleanISBN = Self.normalizeISBN(isbn)
         guard !cleanISBN.isEmpty else { return nil }
 
+        if let olBook = await fetchBookFromOpenLibrary(isbn: cleanISBN) {
+            return olBook
+        }
+
+        return await fetchBookFromAppleBooks(isbn: cleanISBN)
+    }
+
+    private func fetchBookFromOpenLibrary(isbn cleanISBN: String) async -> Book? {
         // 1. Open Library bibkeys endpoint
         let urlString = "https://openlibrary.org/api/books?bibkeys=ISBN:\(cleanISBN)&format=json&jscmd=data"
         if let url = URL(string: urlString),
@@ -100,12 +108,28 @@ class OpenLibraryService {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
+        let olResults = try await searchOpenLibrary(query: trimmed)
+        if !olResults.isEmpty {
+            return olResults
+        }
+
+        if Self.isISBNQuery(trimmed) {
+            if let appleBook = await fetchBookFromAppleBooks(isbn: Self.normalizeISBN(trimmed)) {
+                return [appleBook]
+            }
+            return []
+        }
+
+        return await searchBooksFromAppleBooks(query: trimmed)
+    }
+
+    private func searchOpenLibrary(query trimmed: String) async throws -> [Book] {
         if Self.isISBNQuery(trimmed) {
             let cleanISBN = Self.normalizeISBN(trimmed)
             var results: [Book] = []
             var seenIDs = Set<String>()
 
-            if let primary = try? await fetchBookBy(isbn: cleanISBN) {
+            if let primary = await fetchBookFromOpenLibrary(isbn: cleanISBN) {
                 results.append(primary)
                 seenIDs.insert(primary.id)
             }
@@ -158,75 +182,130 @@ class OpenLibraryService {
             return BookSearchResult(books: [], infoNotice: nil)
         }
 
-        let directResults = try await searchBooks(query: trimmed)
-        if !directResults.isEmpty || !Self.isISBNQuery(trimmed) {
-            return BookSearchResult(books: directResults, infoNotice: nil)
+        let olResults = try await searchOpenLibrary(query: trimmed)
+        if !olResults.isEmpty {
+            return BookSearchResult(books: olResults, infoNotice: nil)
         }
 
-        let cleanISBN = Self.normalizeISBN(trimmed)
-        return await resolveAlternativeEditions(forISBN: cleanISBN)
-    }
-
-    private func resolveAlternativeEditions(forISBN cleanISBN: String) async -> BookSearchResult {
-        guard let metadata = await resolveISBNMetadataWithWikidata(isbn: cleanISBN) else {
+        if Self.isISBNQuery(trimmed) {
+            let cleanISBN = Self.normalizeISBN(trimmed)
+            if let appleBook = await fetchBookFromAppleBooks(isbn: cleanISBN) {
+                return BookSearchResult(
+                    books: [appleBook],
+                    infoNotice: "Livro encontrado na Apple Books (edição não disponível na Open Library)."
+                )
+            }
             return BookSearchResult(
                 books: [],
-                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Wikidata. Pesquisa pelo título ou autor do livro."
+                infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem na Apple Books. Pesquisa pelo título ou autor do livro."
             )
         }
 
-        let primaryTitle = !metadata.originalTitle.isEmpty ? metadata.originalTitle : metadata.localTitle
-        var queries: [String] = []
-        if !primaryTitle.isEmpty && !metadata.author.isEmpty {
-            queries.append("\(primaryTitle) \(metadata.author)")
-        }
-        if !primaryTitle.isEmpty {
-            queries.append(primaryTitle)
-        }
-        if !metadata.localTitle.isEmpty && metadata.localTitle.caseInsensitiveCompare(primaryTitle) != .orderedSame {
-            queries.append(metadata.localTitle)
+        let appleBooks = await searchBooksFromAppleBooks(query: trimmed)
+        if !appleBooks.isEmpty {
+            return BookSearchResult(
+                books: appleBooks,
+                infoNotice: "Resultados obtidos via Apple Books (sem resultados na Open Library)."
+            )
         }
 
-        for q in queries {
-            if let books = try? await searchBooks(query: q), !books.isEmpty {
-                let notice = "Edição deste ISBN não encontrada na Open Library. A mostrar versões disponíveis de '\(primaryTitle)' noutros idiomas."
-                return BookSearchResult(books: books, infoNotice: notice)
-            }
-        }
-
-        return BookSearchResult(
-            books: [],
-            infoNotice: "Este ISBN (\(cleanISBN)) não foi encontrado na Open Library nem no Wikidata. Pesquisa pelo título ou autor do livro."
-        )
+        return BookSearchResult(books: [], infoNotice: nil)
     }
 
-    private func resolveISBNMetadataWithWikidata(isbn: String) async -> (originalTitle: String, localTitle: String, author: String)? {
-        guard let encoded = isbn.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let searchURL = URL(string: "https://www.wikidata.org/w/api.php?action=query&list=search&srsearch=\(encoded)&format=json&srlimit=3"),
-              let (data, response) = try? await URLSession.shared.data(from: searchURL),
-              let httpResponse = response as? HTTPURLResponse,
-              (200..<300).contains(httpResponse.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let queryObj = json["query"] as? [String: Any],
-              let searchResults = queryObj["search"] as? [[String: Any]],
-              let entityId = searchResults.first?["title"] as? String,
-              let entityURL = URL(string: "https://www.wikidata.org/wiki/Special:EntityData/\(entityId).json"),
-              let (entityData, entityResponse) = try? await URLSession.shared.data(from: entityURL),
-              let entityHTTP = entityResponse as? HTTPURLResponse,
-              (200..<300).contains(entityHTTP.statusCode),
-              let entityJSON = try? JSONSerialization.jsonObject(with: entityData) as? [String: Any],
-              let entities = entityJSON["entities"] as? [String: Any],
-              let entity = entities[entityId] as? [String: Any],
-              let labels = entity["labels"] as? [String: Any] else {
+    // MARK: - Apple Books Fallback API
+
+    private func fetchBookFromAppleBooks(isbn cleanISBN: String) async -> Book? {
+        guard let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
             return nil
         }
 
-        let enLabel = (labels["en"] as? [String: Any])?["value"] as? String ?? ""
-        let ptLabel = (labels["pt"] as? [String: Any])?["value"] as? String ?? ""
-        let firstLabel = (labels.values.first as? [String: Any])?["value"] as? String ?? ""
-        let originalTitle = !enLabel.isEmpty ? enLabel : (!firstLabel.isEmpty ? firstLabel : ptLabel)
-        guard !originalTitle.isEmpty else { return nil }
-        return (originalTitle, ptLabel, "")
+        let urls = [
+            "https://itunes.apple.com/lookup?isbn=\(encoded)&country=pt",
+            "https://itunes.apple.com/lookup?isbn=\(encoded)"
+        ]
+
+        for urlString in urls {
+            guard let url = URL(string: urlString),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  let httpResponse = response as? HTTPURLResponse,
+                  (200..<300).contains(httpResponse.statusCode),
+                  let book = Self.parseAppleBooksJSON(from: data, fallbackISBN: cleanISBN).first else {
+                continue
+            }
+            return book
+        }
+
+        return nil
+    }
+
+    private func searchBooksFromAppleBooks(query: String) async -> [Book] {
+        let cleanedQuery = query
+            .split(whereSeparator: \.isWhitespace)
+            .filter { !$0.lowercased().hasPrefix("subject:") }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !cleanedQuery.isEmpty,
+              let encoded = cleanedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return []
+        }
+
+        let urls = [
+            "https://itunes.apple.com/search?term=\(encoded)&media=ebook&country=pt&limit=15",
+            "https://itunes.apple.com/search?term=\(encoded)&media=ebook&limit=15"
+        ]
+
+        for urlString in urls {
+            guard let url = URL(string: urlString),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  let httpResponse = response as? HTTPURLResponse,
+                  (200..<300).contains(httpResponse.statusCode) else {
+                continue
+            }
+            let books = Self.parseAppleBooksJSON(from: data, fallbackISBN: nil)
+            if !books.isEmpty {
+                return books
+            }
+        }
+
+        return []
+    }
+
+    static func parseAppleBooksJSON(from data: Data, fallbackISBN: String? = nil) -> [Book] {
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let results = json["results"] as? [[String: Any]] else {
+            return []
+        }
+
+        return results.compactMap { item in
+            guard let rawTitle = item["trackName"] as? String else { return nil }
+            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return nil }
+
+            let rawAuthor = (item["artistName"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let authors = rawAuthor.isEmpty ? ["Autor Desconhecido"] : [rawAuthor]
+
+            let isbn = fallbackISBN ?? ""
+            let id: String
+            if let fallbackISBN, !fallbackISBN.isEmpty {
+                id = fallbackISBN
+            } else if let trackId = item["trackId"] as? Int {
+                id = "apple-\(trackId)"
+            } else {
+                id = UUID().uuidString
+            }
+
+            var coverURL: URL? = nil
+            if let artwork100 = item["artworkUrl100"] as? String, !artwork100.isEmpty {
+                let highRes = artwork100.replacingOccurrences(of: "100x100bb", with: "600x600bb")
+                coverURL = URL(string: highRes)
+            } else if let artwork60 = item["artworkUrl60"] as? String, !artwork60.isEmpty {
+                coverURL = URL(string: artwork60)
+            }
+
+            return Book(id: id, title: title, authors: authors, isbn: isbn, coverURL: coverURL)
+        }
     }
 
     static func parseEditionJSON(from data: Data, isbn: String) -> (book: Book, authors: [String], authorKeys: [String])? {

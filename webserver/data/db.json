@@ -194,6 +194,18 @@
       "coverURL": "https://covers.openlibrary.org/b/id/5943496-M.jpg",
       "status": "Lido",
       "userRating": 5
+    },
+    {
+      "userId": "e40c8ae9-6872-4e1c-822d-3ec9fa2479c4",
+      "id": "9781782808084",
+      "title": "The Adventures of Chee and Dae in Ishcra Bochra",
+      "authors": [
+        "Saniya Chughtai"
+      ],
+      "isbn": "9781782808084",
+      "coverURL": "https://covers.openlibrary.org/b/id/13824057-M.jpg",
+      "status": "Com interesse",
+      "userRating": null
     }
   ],
   "reviews": [
