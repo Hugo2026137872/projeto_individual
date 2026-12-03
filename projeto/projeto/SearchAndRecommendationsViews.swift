@@ -67,7 +67,7 @@ struct PesquisarView: View {
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 8)
                                         .frame(minHeight: 36)
-                                        .background(filtroSelecionado == filtro ? Color.green : Color(UIColor.secondarySystemBackground))
+                                        .background(filtroSelecionado == filtro ? Color.bookNestButtonTint : Color(UIColor.secondarySystemBackground))
                                         .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
                                         .cornerRadius(20)
                                 }
@@ -103,13 +103,13 @@ struct PesquisarView: View {
                         let isNotFoundNotice = resultados.isEmpty
                         HStack(spacing: 10) {
                             Image(systemName: isNotFoundNotice ? "exclamationmark.triangle.fill" : "globe")
-                                .foregroundColor(isNotFoundNotice ? .orange : .green)
+                                .foregroundColor(isNotFoundNotice ? .orange : .bookNestAccent)
                             Text(searchInfoNotice)
                                 .font(.caption)
                                 .foregroundColor(.primary)
                         }
                         .padding(10)
-                        .background((isNotFoundNotice ? Color.orange : Color.green).opacity(0.12))
+                        .background((isNotFoundNotice ? Color.orange : Color.bookNestAccent).opacity(0.12))
                         .cornerRadius(10)
                         .listRowSeparator(.hidden)
                     }
@@ -278,7 +278,7 @@ struct RecomendacoesView: View {
                                 Task { await carregarRecomendacoes(rotateCurrent: false) }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.green)
+                            .tint(.bookNestButtonTint)
                             .controlSize(.small)
                         }
                         .padding(.vertical, 6)
@@ -301,10 +301,20 @@ struct RecomendacoesView: View {
                                             .font(.subheadline)
                                             .foregroundColor(.secondary)
 
-                                        Text("✨ \(item.reason)")
-                                            .font(.caption)
-                                            .foregroundColor(.green)
-                                            .padding(.top, 2)
+                                        HStack(alignment: .top, spacing: 6) {
+                                            Image(systemName: "sparkles")
+                                                .font(.caption)
+                                                .foregroundColor(.bookNestAccent)
+                                                .padding(.top, 1)
+                                            Text(item.reason)
+                                                .font(.caption)
+                                                .foregroundColor(.primary)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(Color.bookNestAccent.opacity(0.12))
+                                        .cornerRadius(8)
+                                        .padding(.top, 2)
                                     }
                                 }
                                 .padding(.vertical, 4)

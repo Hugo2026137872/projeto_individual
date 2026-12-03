@@ -2,6 +2,15 @@ import CryptoKit
 import SwiftUI
 import UIKit
 
+extension Color {
+    static let bookNestAccent = Color("AccentColor")
+    static let bookNestButtonTint = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.137, green: 0.525, blue: 0.267, alpha: 1.0)
+            : UIColor(red: 0.118, green: 0.494, blue: 0.243, alpha: 1.0)
+    })
+}
+
 // MARK: - Navegação Principal (Auth + TabView)
 struct ContentView: View {
     @EnvironmentObject var libraryManager: LibraryManager
@@ -30,7 +39,7 @@ struct ContentView: View {
                         .tabItem { Label("Perfil", systemImage: "person") }
                         .tag(4)
                 }
-                .tint(.green)
+                .tint(.bookNestAccent)
             } else {
                 AuthView()
             }
@@ -57,7 +66,7 @@ struct AuthView: View {
                     VStack(spacing: 8) {
                         Image(systemName: "books.vertical.fill")
                             .font(.system(size: 56))
-                            .foregroundColor(.green)
+                            .foregroundColor(.bookNestAccent)
                         Text("BookNest")
                             .font(.largeTitle)
                             .bold()
@@ -124,7 +133,7 @@ struct AuthView: View {
                         .padding()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.green)
+                    .tint(.bookNestButtonTint)
                     .disabled(isSubmitting || !canSubmit)
 
                     Button {

@@ -154,7 +154,7 @@ struct BibliotecaView: View {
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
                                     .frame(minHeight: 36)
-                                    .background(filtroSelecionado == filtro ? Color.green : Color(UIColor.secondarySystemBackground))
+                                    .background(filtroSelecionado == filtro ? Color.bookNestButtonTint : Color(UIColor.secondarySystemBackground))
                                     .foregroundColor(filtroSelecionado == filtro ? .white : .primary)
                                     .cornerRadius(20)
                             }
@@ -228,8 +228,8 @@ struct BibliotecaView: View {
                                         .font(.caption)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
-                                        .background(Color.green.opacity(0.1))
-                                        .foregroundColor(.green)
+                                        .background(Color.bookNestAccent.opacity(0.1))
+                                        .foregroundColor(.bookNestAccent)
                                         .cornerRadius(8)
                                 }
                             }
@@ -353,7 +353,7 @@ struct LibraryBookDetailView: View {
                             }) {
                                 HStack(spacing: 12) {
                                     Image(systemName: currentBook.status == status ? "largecircle.fill.circle" : "circle")
-                                        .foregroundColor(currentBook.status == status ? .green : .gray)
+                                        .foregroundColor(currentBook.status == status ? .bookNestAccent : .gray)
 
                                     Image(systemName: iconForStatus(status))
                                         .foregroundColor(.primary)
@@ -365,7 +365,7 @@ struct LibraryBookDetailView: View {
                                     Spacer()
                                 }
                                 .padding()
-                                .background(currentBook.status == status ? Color.green.opacity(0.08) : Color.clear)
+                                .background(currentBook.status == status ? Color.bookNestAccent.opacity(0.08) : Color.clear)
                             }
                             if status != ReadingStatus.allCases.last {
                                 Divider()
@@ -674,7 +674,7 @@ struct BookDetailView: View {
                         NavigationLink(destination: WriteReviewView(book: book)) {
                             Text("Escrever crítica")
                                 .font(.subheadline)
-                                .foregroundColor(.green)
+                                .foregroundColor(.bookNestAccent)
                         }
                     }
 
@@ -739,7 +739,7 @@ struct BookDetailView: View {
                         .padding()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.green)
+                    .tint(.bookNestButtonTint)
                     .disabled(isAddingBook)
                 }
             }
@@ -807,15 +807,15 @@ struct EcraSucessoView: View {
 
             ZStack {
                 Circle()
-                    .fill(Color.green.opacity(0.1))
+                    .fill(Color.bookNestAccent.opacity(0.1))
                     .frame(width: 120, height: 120)
                 Image(systemName: "book.closed.fill")
                     .font(.system(size: 50))
-                    .foregroundColor(.green)
+                    .foregroundColor(.bookNestAccent)
 
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundColor(.green)
+                    .foregroundColor(.bookNestAccent)
                     .offset(x: 30, y: 30)
             }
 
@@ -843,7 +843,7 @@ struct EcraSucessoView: View {
                         .padding()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .tint(.bookNestButtonTint)
 
                 Button(action: {
                     dismiss()
@@ -978,7 +978,7 @@ struct WriteReviewView: View {
                     .padding()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .tint(.bookNestButtonTint)
                 .disabled(isSubmitting || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding()
@@ -1050,10 +1050,10 @@ struct ReviewCardView: View {
                         if isCurrentUserReview {
                             Text("A tua avaliação")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundColor(.green)
+                                .foregroundColor(.bookNestAccent)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(Color.green.opacity(0.12))
+                                .background(Color.bookNestAccent.opacity(0.12))
                                 .clipShape(Capsule())
                         }
                     }
@@ -1113,14 +1113,14 @@ struct ReviewCardView: View {
         .padding()
         .background(
             isCurrentUserReview
-                ? Color.green.opacity(0.08)
+                ? Color.bookNestAccent.opacity(0.08)
                 : Color(UIColor.secondarySystemBackground)
         )
         .cornerRadius(12)
         .overlay {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(
-                    isCurrentUserReview ? Color.green.opacity(0.45) : .clear,
+                    isCurrentUserReview ? Color.bookNestAccent.opacity(0.45) : .clear,
                     lineWidth: 1.5
                 )
         }
