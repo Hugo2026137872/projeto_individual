@@ -227,20 +227,24 @@ final class projetoTests: XCTestCase {
     func testBNPDublinCoreXMLParsing() {
         let validXML = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
-                   xmlns:dc="http://purl.org/dc/elements/1.1/">
-          <dc:title>A Piada Infinita /</dc:title>
-          <dc:creator>Wallace, David Foster</dc:creator>
-        </oai_dc:dc>
+        <dc xmlns:bn="http://www.bn.pt/standards/metadata/marcxml/1.0/"
+            xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>&#x98;A &#x9c;piada infinita</dc:title>
+          <dc:creator>Wallace, David Foster, 1962-2008</dc:creator>
+          <dc:identifier>http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&amp;doc=2257829&amp;img=219195&amp;save=true</dc:identifier>
+        </dc>
         """.data(using: .utf8)!
 
         let parsed = OpenLibraryService.parseBNPDublinCoreXML(from: validXML, isbn: "9789895821402")
         XCTAssertNotNil(parsed)
         XCTAssertEqual(parsed?.id, "9789895821402")
         XCTAssertEqual(parsed?.isbn, "9789895821402")
-        XCTAssertEqual(parsed?.title, "A Piada Infinita")
+        XCTAssertEqual(parsed?.title, "A piada infinita")
         XCTAssertEqual(parsed?.authors, ["Wallace, David Foster"])
-        XCTAssertNil(parsed?.coverURL)
+        XCTAssertEqual(
+            parsed?.coverURL?.absoluteString,
+            "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true"
+        )
 
         let noCreatorXML = """
         <?xml version="1.0" encoding="UTF-8"?>
