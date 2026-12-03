@@ -7,6 +7,8 @@ struct BookSearchResult {
 
 // MARK: - Open Library API Service
 class OpenLibraryService {
+    private static let searchFields = "key,title,author_name,isbn,cover_i,number_of_pages_median"
+
     static func normalizeISBN(_ raw: String) -> String {
         raw.replacingOccurrences(of: "-", with: "")
             .replacingOccurrences(of: " ", with: "")
@@ -90,7 +92,7 @@ class OpenLibraryService {
 
         // 3. Open Library search.json?isbn=...
         if let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-           let searchURL = URL(string: "https://openlibrary.org/search.json?isbn=\(encodedISBN)&limit=5"),
+           let searchURL = URL(string: "https://openlibrary.org/search.json?isbn=\(encodedISBN)&limit=5&fields=\(Self.searchFields)"),
            let (data, response) = try? await URLSession.shared.data(from: searchURL),
            let httpResponse = response as? HTTPURLResponse,
            (200..<300).contains(httpResponse.statusCode),
@@ -100,7 +102,7 @@ class OpenLibraryService {
 
         // 4. Open Library search.json?q=...
         if let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-           let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedISBN)&limit=5"),
+           let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedISBN)&limit=5&fields=\(Self.searchFields)"),
            let (data, response) = try? await URLSession.shared.data(from: fallbackURL),
            let httpResponse = response as? HTTPURLResponse,
            (200..<300).contains(httpResponse.statusCode),
@@ -142,7 +144,7 @@ class OpenLibraryService {
             }
 
             if let encoded = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-                if let url = URL(string: "https://openlibrary.org/search.json?isbn=\(encoded)&limit=10"),
+                if let url = URL(string: "https://openlibrary.org/search.json?isbn=\(encoded)&limit=10&fields=\(Self.searchFields)"),
                    let (data, response) = try? await URLSession.shared.data(from: url),
                    let httpResponse = response as? HTTPURLResponse,
                    (200..<300).contains(httpResponse.statusCode),
@@ -154,7 +156,7 @@ class OpenLibraryService {
                 }
 
                 if results.isEmpty,
-                   let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encoded)&limit=10"),
+                   let fallbackURL = URL(string: "https://openlibrary.org/search.json?q=\(encoded)&limit=10&fields=\(Self.searchFields)"),
                    let (data, response) = try? await URLSession.shared.data(from: fallbackURL),
                    let httpResponse = response as? HTTPURLResponse,
                    (200..<300).contains(httpResponse.statusCode),
@@ -170,7 +172,7 @@ class OpenLibraryService {
         }
 
         guard let encodedQuery = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=15") else {
+              let url = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=15&fields=\(Self.searchFields)") else {
             return []
         }
 
@@ -386,7 +388,7 @@ class OpenLibraryService {
         let trimmed = subject.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let encodedSubject = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://openlibrary.org/search.json?subject=\(encodedSubject)&limit=15") else {
+              let url = URL(string: "https://openlibrary.org/search.json?subject=\(encodedSubject)&limit=15&fields=\(Self.searchFields)") else {
             return []
         }
 
