@@ -224,6 +224,59 @@ final class projetoTests: XCTestCase {
         XCTAssertEqual(parsed?.book.coverURL?.absoluteString, "https://covers.openlibrary.org/b/id/123456-M.jpg")
     }
 
+    func testAppleBooksJSONParsing() {
+        let jsonWithISBN = """
+        {
+          "resultCount": 1,
+          "results": [
+            {
+              "trackId": 987654,
+              "trackName": "Os Maias",
+              "artistName": "Eça de Queirós",
+              "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/aa/bb/cc/cover.jpg/100x100bb.jpg"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let parsedWithISBN = OpenLibraryService.parseAppleBooksJSON(from: jsonWithISBN, fallbackISBN: "9789722036511")
+        XCTAssertEqual(parsedWithISBN.count, 1)
+        XCTAssertEqual(parsedWithISBN.first?.id, "9789722036511")
+        XCTAssertEqual(parsedWithISBN.first?.isbn, "9789722036511")
+        XCTAssertEqual(parsedWithISBN.first?.title, "Os Maias")
+        XCTAssertEqual(parsedWithISBN.first?.authors, ["Eça de Queirós"])
+        XCTAssertEqual(
+            parsedWithISBN.first?.coverURL?.absoluteString,
+            "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/aa/bb/cc/cover.jpg/600x600bb.jpg"
+        )
+
+        let jsonWithoutAuthor = """
+        {
+          "resultCount": 1,
+          "results": [
+            {
+              "trackId": 123456,
+              "trackName": "Livro Sem Autor"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let parsedWithoutISBN = OpenLibraryService.parseAppleBooksJSON(from: jsonWithoutAuthor, fallbackISBN: nil)
+        XCTAssertEqual(parsedWithoutISBN.count, 1)
+        XCTAssertEqual(parsedWithoutISBN.first?.id, "apple-123456")
+        XCTAssertEqual(parsedWithoutISBN.first?.isbn, "")
+        XCTAssertEqual(parsedWithoutISBN.first?.authors, ["Autor Desconhecido"])
+
+        let emptyJSON = """
+        {
+          "resultCount": 0,
+          "results": []
+        }
+        """.data(using: .utf8)!
+        XCTAssertTrue(OpenLibraryService.parseAppleBooksJSON(from: emptyJSON).isEmpty)
+    }
+
     func testBarcodeImageReaderExtractBestISBN() {
         XCTAssertEqual(
             BarcodeImageReader.extractBestISBN(from: ["12345", "978-0-13-235088-4"]),
