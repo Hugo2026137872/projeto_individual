@@ -151,7 +151,7 @@ struct MyReviewsListView: View {
             await libraryManager.refreshUserReviews()
         }
         .refreshable {
-            await libraryManager.refreshUserReviews()
+            await libraryManager.refreshUserReviews(force: true)
         }
         .sheet(item: $editingReview) { review in
             NavigationStack {
@@ -888,9 +888,7 @@ struct DataManagementView: View {
         .alert("Limpar cache local?", isPresented: $showClearCacheAlert) {
             Button("Cancelar", role: .cancel) {}
             Button("Limpar", role: .destructive) {
-                UserDefaults.standard.removeObject(forKey: "booknest_saved_books_v1")
-                UserDefaults.standard.removeObject(forKey: "booknest_saved_reviews_v1")
-                URLCache.shared.removeAllCachedResponses()
+                libraryManager.clearLocalCache()
                 feedbackMessage = "Cache local e respostas em cache limpas com sucesso."
             }
         } message: {

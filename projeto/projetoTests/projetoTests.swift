@@ -503,4 +503,30 @@ final class projetoTests: XCTestCase {
 
         XCTAssertThrowsError(try LibraryImporter.parse(data: Data("invalid".utf8), fileExtension: "json"))
     }
+
+    func testLibraryCacheStoreSaveLoadAndClear() {
+        let suiteName = "booknest_cache_test_\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let books = [
+            Book(id: "1", title: "Os Maias", authors: ["Eça de Queirós"], isbn: "9789720000001", coverURL: nil, status: .read, userRating: 5)
+        ]
+        let reviews = [
+            Review(bookId: "1", bookTitle: "Os Maias", username: "Hugo", content: "Excelente", rating: 5)
+        ]
+
+        LibraryCacheStore.saveBooks(books, defaults: defaults)
+        LibraryCacheStore.saveReviews(reviews, defaults: defaults)
+        LibraryCacheStore.saveUserReviews(reviews, defaults: defaults)
+
+        XCTAssertEqual(LibraryCacheStore.loadBooks(defaults: defaults).map(\.id), ["1"])
+        XCTAssertEqual(LibraryCacheStore.loadReviews(defaults: defaults).count, 1)
+        XCTAssertEqual(LibraryCacheStore.loadUserReviews(defaults: defaults).count, 1)
+
+        LibraryCacheStore.clear(defaults: defaults)
+        XCTAssertTrue(LibraryCacheStore.loadBooks(defaults: defaults).isEmpty)
+        XCTAssertTrue(LibraryCacheStore.loadReviews(defaults: defaults).isEmpty)
+        XCTAssertTrue(LibraryCacheStore.loadUserReviews(defaults: defaults).isEmpty)
+    }
 }
