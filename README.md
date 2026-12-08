@@ -26,7 +26,7 @@ O **BookNest** é uma aplicação iOS nativa de gestão e acompanhamento de leit
 ## Funcionalidades Principais
 
 - **Autenticação e Multi-Utilizador:** Registo e login com email/palavra-passe; tokens Bearer guardados no **Keychain** do iOS e sessões com expiração de 30 dias no servidor.
-- **Pesquisa e Catálogo Português:** Pesquisa por título, autor, assunto ou ISBN na Open Library, com fallback automático para a **BNP / PORBASE** (Dublin Core XML) em ISBNs portugueses.
+- **Pesquisa e Catálogo Português:** Pesquisa por título, autor, assunto ou ISBN na Open Library, com fallback automático para a **BNP / PORBASE** (Dublin Core XML) em ISBNs portugueses e carregamento automático de sinopses nos detalhes do livro.
 - **Leitura de Códigos de Barras (`Código`):** Leitura via câmara (`VisionKit`) ou a partir de imagens (Galeria, Ficheiros ou Área de Transferência) com pré-processamento CoreImage e fallback OCR (`Vision`).
 - **Biblioteca e Progresso de Leitura:** Pesquisa local, filtros por estado (`Com interesse`, `A ler`, `Lido`, `Desisti de ler`), ordenação, ações de deslize, menu de contexto e progresso por página (`A ler · X%`).
 - **Avaliações e Partilha:** Criar, editar e apagar críticas de 1–5★, consultar críticas da comunidade e partilhar livros via `ShareLink`.

@@ -5,6 +5,19 @@ struct BookSearchResult {
     let infoNotice: String?
 }
 
+private actor BookSynopsisCache {
+    static let shared = BookSynopsisCache()
+    private var storage: [String: String] = [:]
+
+    func value(for key: String) -> String? {
+        storage[key]
+    }
+
+    func set(_ value: String, for key: String) {
+        storage[key] = value
+    }
+}
+
 // MARK: - Open Library API Service
 class OpenLibraryService {
     private static let searchFields = "key,title,author_name,isbn,cover_i,number_of_pages_median"
@@ -276,6 +289,114 @@ class OpenLibraryService {
         }
 
         return nil
+    }
+
+    func fetchSynopsis(for book: Book) async -> String? {
+        let cleanISBN = Self.normalizeISBN(book.isbn)
+        let cacheKey = cleanISBN.isEmpty ? book.id : cleanISBN
+        if let cached = await BookSynopsisCache.shared.value(for: cacheKey) {
+            return cached
+        }
+
+        var resolved: String? = nil
+
+        // 1. If book.id is an Open Library work key (e.g. "/works/OL45804W"), query it directly.
+        if book.id.hasPrefix("/works/") {
+            resolved = await fetchWorkDescription(workKey: book.id)
+        }
+
+        // 2. Try Open Library Edition endpoint by ISBN, falling back to its linked work key.
+        if resolved == nil,
+           !cleanISBN.isEmpty,
+           let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+           let editionURL = URL(string: "https://openlibrary.org/isbn/\(encodedISBN).json"),
+           let (data, response) = try? await URLSession.shared.data(from: editionURL),
+           let httpResponse = response as? HTTPURLResponse,
+           (200..<300).contains(httpResponse.statusCode),
+           let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] {
+            resolved = Self.extractDescription(from: json)
+            if resolved == nil,
+               let workKey = (json["works"] as? [[String: Any]])?.first?["key"] as? String {
+                resolved = await fetchWorkDescription(workKey: workKey)
+            }
+        }
+
+        // 3. Fallback: search Open Library by title (+ first author) to locate a matching work key.
+        if resolved == nil {
+            let trimmedTitle = book.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedTitle.isEmpty {
+                let query: String
+                if let firstAuthor = book.authors.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !firstAuthor.isEmpty,
+                   firstAuthor.caseInsensitiveCompare("Autor Desconhecido") != .orderedSame {
+                    query = "\(trimmedTitle) \(firstAuthor)"
+                } else {
+                    query = trimmedTitle
+                }
+
+                if let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                   let searchURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=3&fields=key"),
+                   let (data, response) = try? await URLSession.shared.data(from: searchURL),
+                   let httpResponse = response as? HTTPURLResponse,
+                   (200..<300).contains(httpResponse.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+                   let docs = json["docs"] as? [[String: Any]] {
+                    for doc in docs {
+                        if let workKey = doc["key"] as? String, workKey.hasPrefix("/works/"),
+                           let desc = await fetchWorkDescription(workKey: workKey) {
+                            resolved = desc
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if let resolved {
+            await BookSynopsisCache.shared.set(resolved, for: cacheKey)
+        }
+        return resolved
+    }
+
+    private func fetchWorkDescription(workKey: String) async -> String? {
+        let trimmed = workKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalizedKey = trimmed.hasPrefix("/") ? trimmed : "/\(trimmed)"
+        guard let url = URL(string: "https://openlibrary.org\(normalizedKey).json"),
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
+            return nil
+        }
+        return Self.extractDescription(from: json)
+    }
+
+    static func extractDescription(from json: [String: Any]) -> String? {
+        let rawDescription: String?
+        if let stringDesc = json["description"] as? String {
+            rawDescription = stringDesc
+        } else if let dictDesc = json["description"] as? [String: Any],
+                  let valueDesc = dictDesc["value"] as? String {
+            rawDescription = valueDesc
+        } else {
+            rawDescription = nil
+        }
+
+        guard let raw = rawDescription else { return nil }
+
+        let withoutMarkdownLinks = raw.replacingOccurrences(
+            of: #"\[([^\]]+)\]\([^\)]+\)"#,
+            with: "$1",
+            options: .regularExpression
+        )
+        let normalizedNewlines = withoutMarkdownLinks.replacingOccurrences(
+            of: #"\n{3,}"#,
+            with: "\n\n",
+            options: .regularExpression
+        )
+        let cleaned = normalizedNewlines.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
     }
 
     static func parseBNPDublinCoreXML(

@@ -315,20 +315,6 @@
     },
     {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
-      "id": "9789895821402",
-      "title": "A piada infinita",
-      "authors": [
-        "Wallace, David Foster"
-      ],
-      "isbn": "9789895821402",
-      "coverURL": "http://rnod.bnportugal.gov.pt/ImagesBN/winlibimg.aspx?skey=&doc=2257829&img=219195&save=true",
-      "status": "A ler",
-      "userRating": 4,
-      "totalPages": 1198,
-      "currentPage": 400
-    },
-    {
-      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
       "id": "OL2943602W",
       "title": "Infinite Jest",
       "authors": [
@@ -460,6 +446,21 @@
       "source": "Open Library",
       "currentPage": null,
       "totalPages": 1104
+    },
+    {
+      "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
+      "id": "9789606232237",
+      "title": "Dune",
+      "authors": [
+        "Frank Herbert"
+      ],
+      "isbn": "9789606232237",
+      "coverURL": "https://covers.openlibrary.org/b/id/11481354-M.jpg",
+      "status": "Com interesse",
+      "userRating": null,
+      "source": "Open Library",
+      "currentPage": null,
+      "totalPages": 605
     }
   ],
   "reviews": [

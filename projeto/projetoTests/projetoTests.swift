@@ -645,4 +645,31 @@ final class projetoTests: XCTestCase {
         )
         XCTAssertEqual(finished.statusBadgeText, "Lido")
     }
+
+    func testExtractDescriptionFromOpenLibraryJSON() {
+        let stringJSON: [String: Any] = [
+            "description": "  Um clássico da literatura com [ligação](https://example.com) incluída.\n\n\n\nSegundo parágrafo.  "
+        ]
+        XCTAssertEqual(
+            OpenLibraryService.extractDescription(from: stringJSON),
+            "Um clássico da literatura com ligação incluída.\n\nSegundo parágrafo."
+        )
+
+        let dictJSON: [String: Any] = [
+            "description": [
+                "type": "/type/text",
+                "value": "Descrição em formato objeto."
+            ]
+        ]
+        XCTAssertEqual(
+            OpenLibraryService.extractDescription(from: dictJSON),
+            "Descrição em formato objeto."
+        )
+
+        let emptyJSON: [String: Any] = [
+            "description": "   \n  "
+        ]
+        XCTAssertNil(OpenLibraryService.extractDescription(from: emptyJSON))
+        XCTAssertNil(OpenLibraryService.extractDescription(from: [:]))
+    }
 }

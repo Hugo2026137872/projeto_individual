@@ -434,6 +434,8 @@ struct LibraryBookDetailView: View {
                     }
                 }
 
+                BookSynopsisView(book: currentBook)
+
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Estado de leitura")
                         .font(.headline)
@@ -810,6 +812,72 @@ struct ScanContainerView: View {
     }
 }
 
+struct BookSynopsisView: View {
+    let book: Book
+
+    @State private var synopsis: String? = nil
+    @State private var isLoading = false
+    @State private var isExpanded = false
+
+    private var isLongSynopsis: Bool {
+        guard let synopsis else { return false }
+        return synopsis.count > 220 || synopsis.components(separatedBy: .newlines).count > 4
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let synopsis {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sinopse")
+                        .font(.headline)
+
+                    Text(synopsis)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(isExpanded ? nil : 4)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if isLongSynopsis {
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isExpanded.toggle()
+                            }
+                        }) {
+                            Text(isExpanded ? "Ver menos" : "Ver mais")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(.bookNestAccent)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(12)
+            } else if isLoading {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("A carregar sinopse...")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(12)
+            }
+        }
+        .task(id: book.id) {
+            isLoading = true
+            isExpanded = false
+            let fetched = await OpenLibraryService().fetchSynopsis(for: book)
+            synopsis = fetched
+            isLoading = false
+        }
+    }
+}
+
 struct BookDetailView: View {
     @EnvironmentObject var libraryManager: LibraryManager
     var book: Book
@@ -864,6 +932,8 @@ struct BookDetailView: View {
                             .font(.subheadline)
                     }
                 }
+
+                BookSynopsisView(book: book)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Detalhes do livro")
