@@ -76,11 +76,6 @@ class LibraryManager: ObservableObject {
         currentUser != nil && AuthSession.token != nil
     }
 
-    var firstName: String {
-        let name = currentUser?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.split(separator: " ").first.map(String.init) ?? "Leitor"
-    }
-
     @Published var searchPath = NavigationPath()
     @Published var scannerPath = NavigationPath()
     @Published var recommendationsPath = NavigationPath()
