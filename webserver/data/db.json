@@ -294,8 +294,10 @@
       ],
       "isbn": "",
       "coverURL": "https://covers.openlibrary.org/b/id/5943496-M.jpg",
-      "status": "Lido",
-      "userRating": 5
+      "status": "Com interesse",
+      "userRating": 5,
+      "totalPages": 383,
+      "currentPage": null
     },
     {
       "userId": "35dc7c15-1547-4096-be11-3333b531f90a",
