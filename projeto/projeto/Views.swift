@@ -47,22 +47,27 @@ struct ContentView: View {
                     PesquisarView()
                         .tabItem { Label("Pesquisar", systemImage: "magnifyingglass") }
                         .tag(1)
+                        .toolbarBackground(.visible, for: .tabBar)
 
                     BarcodeImageTabView()
                         .tabItem { Label("Código", systemImage: "barcode.viewfinder") }
                         .tag(5)
+                        .toolbarBackground(.visible, for: .tabBar)
 
                     RecomendacoesView()
                         .tabItem { Label("Sugestões", systemImage: "sparkles") }
                         .tag(2)
+                        .toolbarBackground(.visible, for: .tabBar)
 
                     BibliotecaView()
                         .tabItem { Label("Biblioteca", systemImage: "book.closed") }
                         .tag(3)
+                        .toolbarBackground(.visible, for: .tabBar)
 
                     PerfilView()
                         .tabItem { Label("Perfil", systemImage: "person") }
                         .tag(4)
+                        .toolbarBackground(.visible, for: .tabBar)
                 }
                 .tint(.bookNestAccent)
             } else {
