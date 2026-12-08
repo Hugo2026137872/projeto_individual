@@ -825,35 +825,29 @@ struct BookSynopsisView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sinopse")
+                .font(.headline)
+
             if let synopsis {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Sinopse")
-                        .font(.headline)
+                Text(synopsis)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(isExpanded ? nil : 4)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Text(synopsis)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .lineLimit(isExpanded ? nil : 4)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if isLongSynopsis {
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isExpanded.toggle()
-                            }
-                        }) {
-                            Text(isExpanded ? "Ver menos" : "Ver mais")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundColor(.bookNestAccent)
+                if isLongSynopsis {
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isExpanded.toggle()
                         }
-                        .buttonStyle(.plain)
+                    }) {
+                        Text(isExpanded ? "Ver menos" : "Ver mais")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundColor(.bookNestAccent)
                     }
+                    .buttonStyle(.plain)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(UIColor.secondarySystemBackground))
-                .cornerRadius(12)
             } else if isLoading {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -862,12 +856,16 @@ struct BookSynopsisView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(UIColor.secondarySystemBackground))
-                .cornerRadius(12)
+            } else {
+                Text("Sinopse indisponível na API.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(12)
         .task(id: book.id) {
             isLoading = true
             isExpanded = false

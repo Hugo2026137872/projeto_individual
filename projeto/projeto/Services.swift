@@ -307,7 +307,7 @@ class OpenLibraryService {
             resolved = await fetchWorkDescription(workKey: "/works/\(book.id)")
         }
 
-        // 2. Try Open Library Edition endpoint by ISBN, falling back to its linked work key.
+        // 2. Try Open Library Edition endpoint by ISBN, preferring its linked work description.
         if resolved == nil,
            !cleanISBN.isEmpty,
            let encodedISBN = cleanISBN.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
@@ -316,10 +316,11 @@ class OpenLibraryService {
            let httpResponse = response as? HTTPURLResponse,
            (200..<300).contains(httpResponse.statusCode),
            let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] {
-            resolved = Self.extractDescription(from: json)
-            if resolved == nil,
-               let workKey = (json["works"] as? [[String: Any]])?.first?["key"] as? String {
+            if let workKey = (json["works"] as? [[String: Any]])?.first?["key"] as? String {
                 resolved = await fetchWorkDescription(workKey: workKey)
+            }
+            if resolved == nil {
+                resolved = Self.extractDescription(from: json)
             }
         }
 
@@ -398,7 +399,10 @@ class OpenLibraryService {
             with: "$1",
             options: .regularExpression
         )
-        let normalizedNewlines = withoutMarkdownLinks.replacingOccurrences(
+        let unixNewlines = withoutMarkdownLinks
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let normalizedNewlines = unixNewlines.replacingOccurrences(
             of: #"\n{3,}"#,
             with: "\n\n",
             options: .regularExpression
