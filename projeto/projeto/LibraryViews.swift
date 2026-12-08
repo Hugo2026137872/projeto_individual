@@ -816,7 +816,7 @@ struct BookSynopsisView: View {
     let book: Book
 
     @State private var synopsis: String? = nil
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var isExpanded = false
 
     private var isLongSynopsis: Bool {
@@ -872,6 +872,7 @@ struct BookSynopsisView: View {
             isLoading = true
             isExpanded = false
             let fetched = await OpenLibraryService().fetchSynopsis(for: book)
+            guard !Task.isCancelled else { return }
             synopsis = fetched
             isLoading = false
         }

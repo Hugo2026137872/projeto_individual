@@ -300,9 +300,11 @@ class OpenLibraryService {
 
         var resolved: String? = nil
 
-        // 1. If book.id is an Open Library work key (e.g. "/works/OL45804W"), query it directly.
+        // 1. If book.id is an Open Library work key (e.g. "/works/OL45804W" or "OL45804W"), query it directly.
         if book.id.hasPrefix("/works/") {
             resolved = await fetchWorkDescription(workKey: book.id)
+        } else if book.id.hasPrefix("OL") && book.id.hasSuffix("W") {
+            resolved = await fetchWorkDescription(workKey: "/works/\(book.id)")
         }
 
         // 2. Try Open Library Edition endpoint by ISBN, falling back to its linked work key.
@@ -321,33 +323,20 @@ class OpenLibraryService {
             }
         }
 
-        // 3. Fallback: search Open Library by title (+ first author) to locate a matching work key.
+        // 3. Fallback: search Open Library by title (+ first author), then title alone.
         if resolved == nil {
             let trimmedTitle = book.title.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedTitle.isEmpty {
-                let query: String
-                if let firstAuthor = book.authors.first?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !firstAuthor.isEmpty,
-                   firstAuthor.caseInsensitiveCompare("Autor Desconhecido") != .orderedSame {
-                    query = "\(trimmedTitle) \(firstAuthor)"
-                } else {
-                    query = trimmedTitle
-                }
+                let firstAuthor = book.authors.first?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let hasValidAuthor = firstAuthor.map {
+                    !$0.isEmpty && $0.caseInsensitiveCompare("Autor Desconhecido") != .orderedSame
+                } ?? false
 
-                if let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                   let searchURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=3&fields=key"),
-                   let (data, response) = try? await URLSession.shared.data(from: searchURL),
-                   let httpResponse = response as? HTTPURLResponse,
-                   (200..<300).contains(httpResponse.statusCode),
-                   let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                   let docs = json["docs"] as? [[String: Any]] {
-                    for doc in docs {
-                        if let workKey = doc["key"] as? String, workKey.hasPrefix("/works/"),
-                           let desc = await fetchWorkDescription(workKey: workKey) {
-                            resolved = desc
-                            break
-                        }
-                    }
+                if hasValidAuthor, let firstAuthor {
+                    resolved = await searchWorkDescription(query: "\(trimmedTitle) \(firstAuthor)")
+                }
+                if resolved == nil {
+                    resolved = await searchWorkDescription(query: trimmedTitle)
                 }
             }
         }
@@ -356,6 +345,25 @@ class OpenLibraryService {
             await BookSynopsisCache.shared.set(resolved, for: cacheKey)
         }
         return resolved
+    }
+
+    private func searchWorkDescription(query: String) async -> String? {
+        guard let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://openlibrary.org/search.json?q=\(encodedQuery)&limit=3&fields=key"),
+              let (data, response) = try? await URLSession.shared.data(from: searchURL),
+              let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let docs = json["docs"] as? [[String: Any]] else {
+            return nil
+        }
+        for doc in docs {
+            if let workKey = doc["key"] as? String, workKey.hasPrefix("/works/"),
+               let desc = await fetchWorkDescription(workKey: workKey) {
+                return desc
+            }
+        }
+        return nil
     }
 
     private func fetchWorkDescription(workKey: String) async -> String? {
