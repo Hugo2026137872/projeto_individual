@@ -1,0 +1,12 @@
+# macOS & Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# Webserver runtime database
+webserver/data/
+
+# Local video recordings
+*.mp4
+*.mov
