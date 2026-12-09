@@ -1,61 +1,61 @@
-# BookNest Web Server
+# Servidor Web BookNest
 
-Lightweight Node.js REST API server for the BookNest iOS app (`projeto/`). Uses only built-in Node.js modules (no `npm install` needed) and persists users, sessions, books, and reviews to `data/db.json`.
+Servidor REST API leve em Node.js para a aplicação iOS BookNest (`projeto/`). Utiliza apenas módulos nativos do Node.js (não precisa de `npm install`) e guarda utilizadores, sessões, livros e avaliações em `data/db.json`.
 
-## Requirements
+## Requisitos
 
-- Node.js 18+ (tested with Node.js 26)
+- Node.js 18+ (testado com Node.js 26)
 
-## Running the Server
+## Como Executar o Servidor
 
 ```bash
 cd webserver
 npm start
 ```
 
-Or directly:
+Ou diretamente:
 
 ```bash
 node server.js
 ```
 
-By default, the server listens on `0.0.0.0:3000` (`/api` prefix):
-- From the same machine: `http://localhost:3000/api`
-- From a macOS VM / LAN device (e.g. VMware host): `http://192.168.221.1:3000/api`
+Por omissão, o servidor fica à escuta em `0.0.0.0:3000` (prefixo `/api`):
+- Na mesma máquina: `http://localhost:3000/api`
+- A partir de uma VM macOS / dispositivo na rede local (ex.: anfitrião VMware): `http://192.168.221.1:3000/api`
 
-You can customize the port or database path with environment variables:
+É possível personalizar a porta ou o caminho da base de dados através de variáveis de ambiente:
 
 ```bash
 PORT=8080 DB_PATH=./data/custom.json node server.js
 ```
 
-## Running Tests
+## Executar Testes
 
 ```bash
 cd webserver
 npm test
 ```
 
-## API Endpoints
+## Endpoints da API
 
-### Auth
-- `POST /api/auth/register` — Register user (`{ name, email, password }`, password min 6 chars) and return `{ token, user }` (30-day session)
-- `POST /api/auth/login` — Login (`{ email, password }`) and return `{ token, user }` (30-day session)
-- `POST /api/auth/logout` — Revoke current Bearer token
-- `GET /api/auth/me` — Fetch the authenticated user (`Authorization: Bearer <token>`)
+### Autenticação
+- `POST /api/auth/register` — Regista um utilizador (`{ name, email, password }`, palavra-passe mínima de 6 caracteres) e devolve `{ token, user }` (sessão de 30 dias)
+- `POST /api/auth/login` — Inicia sessão (`{ email, password }`) e devolve `{ token, user }` (sessão de 30 dias)
+- `POST /api/auth/logout` — Revoga o token Bearer atual
+- `GET /api/auth/me` — Obtém o utilizador autenticado (`Authorization: Bearer <token>`)
 
-### Library & Reviews (require `Authorization: Bearer <token>`)
-- `GET /api/health` — Server status and item counts (public)
-- `GET /api/books` — List authenticated user's saved books
-- `GET /api/books/:bookId` — Fetch a single saved book from the user's library
-- `POST /api/books` — Add a book (`Book` JSON, preserving `source`, `currentPage`, and `totalPages`, deduplicating by `id`/ISBN) to the user's library
-- `PATCH /api/books/:bookId` — Update `status`, `userRating`, `currentPage`, and/or `totalPages`
-- `DELETE /api/books/:bookId` — Remove a book from the user's library
-- `GET /api/reviews` — List sanitized reviews with `isMine` (optional `?bookId=...`, `?title=...`, `?username=...`, or `?mine=true`)
-- `POST /api/reviews` — Create a review as the authenticated user and update the book's `userRating`
-- `PATCH /api/reviews/:reviewId` — Edit your own review (`content`, `rating`) and sync the book's `userRating`
-- `DELETE /api/reviews/:reviewId` — Delete your own review and sync the book's `userRating`
+### Biblioteca e Avaliações (requerem `Authorization: Bearer <token>`)
+- `GET /api/health` — Estado do servidor e contagens de registos (público)
+- `GET /api/books` — Lista os livros guardados do utilizador autenticado
+- `GET /api/books/:bookId` — Obtém um livro específico guardado na biblioteca do utilizador
+- `POST /api/books` — Adiciona um livro (JSON de `Book`, preservando `source`, `currentPage` e `totalPages`, com deduplicação por `id`/ISBN) à biblioteca do utilizador
+- `PATCH /api/books/:bookId` — Atualiza `status`, `userRating`, `currentPage` e/ou `totalPages`
+- `DELETE /api/books/:bookId` — Remove um livro da biblioteca do utilizador
+- `GET /api/reviews` — Lista avaliações sanitizadas com `isMine` (filtros opcionais `?bookId=...`, `?title=...`, `?username=...` ou `?mine=true`)
+- `POST /api/reviews` — Cria uma avaliação como o utilizador autenticado e atualiza o `userRating` do livro
+- `PATCH /api/reviews/:reviewId` — Edita a própria avaliação (`content`, `rating`) e sincroniza o `userRating` do livro
+- `DELETE /api/reviews/:reviewId` — Apaga a própria avaliação e sincroniza o `userRating` do livro
 
-## iOS App Note (HTTP / App Transport Security)
+## Nota sobre a App iOS (HTTP / App Transport Security)
 
-The Swift app defaults to `http://192.168.221.1:3000/api` (editable on the Login screen or under **Perfil → Definições**). Because local development uses `http://`, make sure **Allow Arbitrary Loads** (`NSAllowsArbitraryLoads = YES`) or **Allow Arbitrary Loads in Local Networking** is enabled under your Xcode target's **Info** tab if iOS blocks plain HTTP requests.
+A aplicação Swift usa por omissão `http://192.168.221.1:3000/api` (editável no ecrã de Login ou em **Perfil → Definições**). Como o desenvolvimento local utiliza `http://`, deve confirmar-se que **Allow Arbitrary Loads** (`NSAllowsArbitraryLoads = YES`) ou **Allow Arbitrary Loads in Local Networking** está ativo no separador **Info** do target no Xcode caso o iOS bloqueie pedidos HTTP simples.

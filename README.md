@@ -93,13 +93,13 @@ Variáveis de ambiente opcionais: `PORT` (`3000`), `HOST` (`0.0.0.0`), `DB_PATH`
 A lista completa de endpoints está documentada em [webserver/README.md](webserver/README.md).
 
 ### 2. Aplicação iOS (`projeto/`)
-1. Inicia o servidor backend.
-2. Abre `projeto/projeto.xcodeproj` no Xcode (alvo **iOS 16.2+**).
-3. No ecrã de Login (ou em **Perfil → Definições**), define o URL do servidor:
+1. Iniciar o servidor backend.
+2. Abrir `projeto/projeto.xcodeproj` no Xcode (alvo **iOS 16.2+**).
+3. No ecrã de Login (ou em **Perfil → Definições**), definir o URL do servidor:
    - Simulador no mesmo Mac: `http://localhost:3000/api`
    - Anfitrião na rede local / VM: `http://192.168.221.1:3000/api`
-4. *(Opcional)* Adiciona uma chave da API Google Gemini em **Perfil → IA de Recomendações (Gemini)**.
-5. Executa a app (`Cmd+R`) ou corre os testes unitários (`Cmd+U`).
+4. *(Opcional)* Adicionar uma chave da API Google Gemini em **Perfil → IA de Recomendações (Gemini)**.
+5. Executar a app (`Cmd+R`) ou correr os testes unitários (`Cmd+U`).
 
 ---
 
